@@ -123,7 +123,8 @@ body.theme-light .tab-close:hover {
 }
 
 body.theme-light .context-menu,
-body.theme-light .settings-menu {
+body.theme-light .settings-menu,
+body.theme-light .saved-groups-dialog {
   box-shadow: 0 2px 6px 2px rgba(0, 0, 0, 0.15), 0 1px 2px 0 rgba(0, 0, 0, 0.3);
 }
 
@@ -184,7 +185,8 @@ body.theme-dark .tab-close:hover {
 }
 
 body.theme-dark .context-menu,
-body.theme-dark .settings-menu {
+body.theme-dark .settings-menu,
+body.theme-dark .saved-groups-dialog {
   box-shadow: 0 2px 6px 2px rgba(0, 0, 0, 0.3), 0 1px 2px 0 rgba(0, 0, 0, 0.5);
 }
 
@@ -1503,7 +1505,8 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
 }
 
 @media (prefers-color-scheme: dark) {
-  body.theme-auto .settings-menu {
+  body.theme-auto .settings-menu,
+  body.theme-auto .saved-groups-dialog {
     box-shadow: 0 2px 6px 2px rgba(0, 0, 0, 0.3), 0 1px 2px 0 rgba(0, 0, 0, 0.5);
   }
 }
@@ -1513,9 +1516,7 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
 /* ===================================================== */
 .saved-groups-dialog {
   position: fixed;
-  left: 50%;
-  bottom: 56px;
-  transform: translateX(-50%) scale(0.95) translateY(4px);
+  transform: scale(0.95) translateY(4px);
   z-index: 10001;
   width: calc(100% - 24px);
   max-width: 320px;
@@ -1523,8 +1524,8 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
   display: flex;
   flex-direction: column;
   background: var(--sys-color-surface);
-  border-radius: 12px;
-  box-shadow: 0 4px 8px 3px rgba(0, 0, 0, 0.15), 0 1px 3px 0 rgba(0, 0, 0, 0.3);
+  border-radius: 8px;
+  box-shadow: 0 2px 6px 2px rgba(0, 0, 0, 0.15), 0 1px 2px 0 rgba(0, 0, 0, 0.3);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease, transform 0.15s ease;
@@ -1533,15 +1534,19 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
 
 .saved-groups-dialog.show {
   opacity: 1;
-  transform: translateX(-50%) scale(1) translateY(0);
+  transform: scale(1) translateY(0);
   pointer-events: auto;
 }
 
+/* flex-shrink: 0 because the dialog is a max-height flex column: a long list would
+   otherwise squeeze the fixed-height header instead of scrolling. */
 .saved-groups-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 12px;
+  height: var(--row-height);
+  flex-shrink: 0;
+  padding: 0 12px;
   font-size: 13px;
   font-weight: 500;
   color: var(--sys-color-on-surface);
@@ -1552,21 +1557,9 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
   font-size: 16px;
 }
 
-.saved-groups-close {
-  margin-left: auto;
-  cursor: pointer;
-  color: var(--sys-color-on-surface-variant);
-  border-radius: 50%;
-  padding: 2px;
-}
-
-.saved-groups-close:hover {
-  background: var(--sys-color-surface-hover);
-}
-
 .saved-groups-list {
   overflow-y: auto;
-  padding: 6px;
+  padding: 4px 0;
   /* Without min-height a flex item won't shrink below its content, so the list would
      overflow max-height instead of scrolling. */
   min-height: 0;
@@ -1576,8 +1569,8 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 4px 12px;
-  border-radius: 8px;
+  min-height: var(--row-height);
+  padding: 2px 12px;
   cursor: pointer;
   transition: background-color 0.1s ease;
 }
@@ -1589,6 +1582,7 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
 .saved-group-dot {
   width: 12px;
   height: 12px;
+  margin: 0 2px;
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -1635,15 +1629,15 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 32px 16px;
+  gap: 6px;
+  padding: 12px;
   text-align: center;
   color: var(--sys-color-on-surface-variant);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
 .saved-groups-empty .material-icons {
-  font-size: 32px;
+  font-size: 20px;
   opacity: 0.6;
 }

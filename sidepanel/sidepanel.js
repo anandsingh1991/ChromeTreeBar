@@ -1603,6 +1603,15 @@ function openSavedGroupsDialog() {
   // Must be flex, not block: the dialog is a flex column so .saved-groups-list is
   // height-bounded and scrolls. With block it grows past max-height and clips rows.
   savedGroupsDialog.style.display = 'flex';
+
+  // Opens upward from the Groups button, as the settings menu does from the gear,
+  // centered on the button but kept inside the panel.
+  const btn = savedGroupsBtn.getBoundingClientRect();
+  const width = savedGroupsDialog.offsetWidth;
+  const centered = btn.left + btn.width / 2 - width / 2;
+  savedGroupsDialog.style.left = `${Math.max(8, Math.min(centered, window.innerWidth - width - 8))}px`;
+  savedGroupsDialog.style.bottom = `${window.innerHeight - btn.top + 8}px`;
+
   setTimeout(() => savedGroupsDialog.classList.add('show'), 0);
 }
 
@@ -1623,8 +1632,6 @@ savedGroupsBtn.addEventListener('click', (e) => {
     openSavedGroupsDialog();
   }
 });
-
-document.getElementById('saved-groups-close').addEventListener('click', closeSavedGroupsDialog);
 
 // Restore (row click) and delete (trash icon) via delegation
 savedGroupsList.addEventListener('click', async (e) => {
