@@ -283,6 +283,13 @@ body {
   color: var(--sys-color-on-surface);
 }
 
+/* clip, not hidden: a hidden body is still scrollable, and while the panel opens the browser
+   scrolls it to keep the focused search box in view. #tree overflows by its right padding,
+   so that shifted every row 8px left, cutting off group headers' left edges. */
+body {
+  overflow: clip;
+}
+
 /* --- Search Bar Sticky Header --- */
 #search-container {
   position: sticky;

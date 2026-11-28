@@ -38,6 +38,13 @@
         "mac": "Alt+C"
       },
       "description": "Toggle side panel"
+    },
+    "search-tabs": {
+      "suggested_key": {
+        "default": "Alt+S",
+        "mac": "Alt+S"
+      },
+      "description": "Search tabs"
     }
   }
 }

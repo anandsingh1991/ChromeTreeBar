@@ -40,6 +40,16 @@ chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
   .catch((error) => console.error('Error setting panel behavior:', error));
 
+// Opens the panel (or keeps it open, unlike the Alt+C toggle) with the cursor in search.
+// Chrome only gives keyboard focus to a newly opened panel: if it was already open, the
+// page keeps focus and nothing here can take it.
+// sidePanel.open only counts as a user gesture if it runs before anything is awaited.
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== 'search-tabs' || !tab) return;
+  chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+  notifySidepanel('FOCUS_SEARCH', { windowId: tab.windowId });
+});
+
 async function initializeTree() {
   log('Initializing Tree...');
   DEBUG && console.time('Init:Total');

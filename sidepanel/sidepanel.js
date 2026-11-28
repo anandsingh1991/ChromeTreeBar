@@ -295,6 +295,7 @@ function removeBookmarksFromTree() {
 $(document).ready(async () => {
   initTree();
   renderPinnedStrip();
+  focusSearch();
 
   $('#pinned-strip').on('click', '.pinned-pill', function () {
     chrome.runtime.sendMessage({ type: 'ACTIVATE_TAB', tabId: $(this).data('tabId') });
@@ -816,7 +817,19 @@ function handleBackgroundMessage(message) {
     if (savedGroupsDialog.classList.contains('show')) {
       renderSavedGroups();
     }
+  } else if (message.type === 'FOCUS_SEARCH') {
+    // Every window's panel gets the broadcast; only the one the shortcut was pressed in reacts.
+    chrome.windows.getCurrent().then(win => {
+      if (win.id === message.windowId) focusSearch();
+    });
   }
+}
+
+// Select rather than just focus, so typing replaces the previous query.
+function focusSearch() {
+  const input = document.getElementById('search-input');
+  input.focus();
+  input.select();
 }
 
 // Queue a reload with debounce
