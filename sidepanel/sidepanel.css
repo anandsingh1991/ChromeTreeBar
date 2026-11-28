@@ -54,6 +54,7 @@
 
   --sys-color-outline: #747775;
   --sys-color-outline-variant: #c4c7c5;
+  --sys-color-primary: #1a73e8;
 
   /* Spacing & Layout */
   --sys-shape-corner: 14px;
@@ -81,6 +82,7 @@ body.theme-light {
 
   --sys-color-outline: #747775;
   --sys-color-outline-variant: #c4c7c5;
+  --sys-color-primary: #1a73e8;
 }
 
 /* Light theme customizations - Override dark mode media query */
@@ -145,6 +147,7 @@ body.theme-dark {
 
   --sys-color-outline: #8e918f;
   --sys-color-outline-variant: #444746;
+  --sys-color-primary: #1a73e8;
 }
 
 /* Dark theme customizations - Applied when body.theme-dark */
@@ -155,7 +158,7 @@ body.theme-dark .fancytree-container .fancytree-node:hover span.fancytree-title 
 body.theme-dark .fancytree-container .fancytree-title,
 body.theme-dark .tab-title-text,
 body.theme-dark .bookmark-title-text {
-  color: #e3e3e3 !important;
+  color: var(--sys-color-on-surface) !important;
 }
 
 body.theme-dark .fancytree-container .fancytree-node:hover .tab-favicon,
@@ -164,16 +167,16 @@ body.theme-dark .fancytree-container .fancytree-node:hover .bookmark-icon {
 }
 
 body.theme-dark .fancytree-container .fancytree-node:hover .tab-close {
-  color: #e3e3e3 !important;
+  color: var(--sys-color-on-surface) !important;
 }
 
 body.theme-dark .active-tab .tab-title-text {
-  color: #c2e7ff !important;
+  color: var(--sys-color-on-primary-container) !important;
 }
 
 body.theme-dark .fancytree-active .tab-title-text,
 body.theme-dark .multi-selected .tab-title-text {
-  color: #e8def8 !important;
+  color: var(--sys-color-on-secondary-container) !important;
 }
 
 body.theme-dark .tab-close:hover {
@@ -199,7 +202,7 @@ body.theme-auto {
 #tree.root-drop-zone-active {
   box-shadow: inset 4px 0 0 0 var(--sys-color-primary-container);
   /* Blue strip on left */
-  background: linear-gradient(to right, rgba(211, 227, 253, 0.2) 0%, transparent 10%);
+  background: linear-gradient(to right, color-mix(in srgb, var(--sys-color-primary-container) 20%, transparent) 0%, transparent 10%);
   /* Subtle fade */
 }
 
@@ -225,6 +228,7 @@ body.theme-auto {
 
     --sys-color-outline: #8e918f;
     --sys-color-outline-variant: #444746;
+    --sys-color-primary: #1a73e8;
   }
   
   /* Lighter hover background for better contrast in dark mode */
@@ -236,7 +240,7 @@ body.theme-auto {
   body.theme-auto .fancytree-container .fancytree-title,
   body.theme-auto .tab-title-text,
   body.theme-auto .bookmark-title-text {
-    color: #e3e3e3 !important;
+    color: var(--sys-color-on-surface) !important;
   }
   
   /* Ensure favicon and icons are visible on hover */
@@ -247,17 +251,17 @@ body.theme-auto {
   
   /* Ensure close button is visible on hover */
   body.theme-auto .fancytree-container .fancytree-node:hover .tab-close {
-    color: #e3e3e3 !important;
+    color: var(--sys-color-on-surface) !important;
   }
   
   /* Override for active and selected states */
   body.theme-auto .active-tab .tab-title-text {
-    color: #c2e7ff !important;
+    color: var(--sys-color-on-primary-container) !important;
   }
   
   body.theme-auto .fancytree-active .tab-title-text,
   body.theme-auto .multi-selected .tab-title-text {
-    color: #e8def8 !important;
+    color: var(--sys-color-on-secondary-container) !important;
   }
 }
 
@@ -1131,7 +1135,7 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
 
 #group-name-input:focus {
   border-color: var(--sys-color-primary-container);
-  box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.2);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-color-primary) 20%, transparent);
 }
 
 #group-name-input::placeholder {
