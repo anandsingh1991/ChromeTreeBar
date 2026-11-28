@@ -1707,6 +1707,50 @@ chrome.storage.onChanged.addListener((changes, area) => {
   persistentPinsToggle.checked = persistentPinsEnabled;
 });
 
+// Chrome's "Customize Chrome" colors, in its order and with its labels, so users can match
+// the panel to their browser by hand. Palettes are generated into colors.css; ids must match.
+const PANEL_COLORS = [
+  ['default', 'Default color'], ['grey-default', 'Grey default color'], ['blue', 'Blue'],
+  ['cool-grey', 'Cool grey'], ['grey', 'Grey'], ['aqua', 'Aqua'], ['green', 'Green'],
+  ['viridian', 'Viridian'], ['citron', 'Citron'], ['orange', 'Orange'], ['apricot', 'Apricot'],
+  ['rose', 'Rose'], ['pink', 'Pink'], ['fuchsia', 'Fuchsia'], ['violet', 'Violet'],
+];
+const panelColorSwatches = document.getElementById('panel-color-swatches');
+
+function applyPanelColor(id) {
+  const entry = PANEL_COLORS.find(([colorId]) => colorId === id) || PANEL_COLORS[0];
+  PANEL_COLORS.forEach(([colorId]) => document.body.classList.remove(`color-${colorId}`));
+  // Default is the base palette in sidepanel.css, so it adds no class.
+  if (entry[0] !== 'default') document.body.classList.add(`color-${entry[0]}`);
+  document.getElementById('panel-color-name').textContent = entry[1];
+  panelColorSwatches.querySelectorAll('.panel-color-swatch').forEach(swatch => {
+    swatch.setAttribute('aria-checked', String(swatch.dataset.color === entry[0]));
+  });
+}
+
+PANEL_COLORS.forEach(([id, name]) => {
+  const swatch = document.createElement('button');
+  swatch.className = 'panel-color-swatch';
+  swatch.dataset.color = id;
+  swatch.title = name;
+  swatch.setAttribute('role', 'radio');
+  swatch.setAttribute('aria-label', name);
+  swatch.addEventListener('click', () => {
+    applyPanelColor(id);
+    chrome.storage.local.set({ panelColor: id });
+  });
+  panelColorSwatches.appendChild(swatch);
+});
+
+async function loadPanelColor() {
+  const { panelColor = 'default' } = await chrome.storage.local.get('panelColor');
+  applyPanelColor(panelColor);
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.panelColor) applyPanelColor(changes.panelColor.newValue);
+});
+
 // Toggle settings menu
 function toggleSettingsMenu() {
   const isVisible = settingsMenu.classList.contains('show');
@@ -1820,6 +1864,7 @@ document.addEventListener('keydown', (e) => {
 
 // Initialize theme on page load
 loadTheme();
+loadPanelColor();
 loadPersistentPinsSetting();
 
 /**

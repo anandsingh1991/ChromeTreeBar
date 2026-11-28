@@ -7,6 +7,7 @@
   <!-- Fonts now loaded locally from /fonts directory - No external network requests! -->
   <link rel="stylesheet" href="../lib/ui.fancytree.min.css">
   <link rel="stylesheet" href="sidepanel.css">
+  <link rel="stylesheet" href="colors.css">
 </head>
 
 <body>
@@ -54,6 +55,12 @@
         </button>
       </div>
     </div>
+    <div class="settings-row settings-row-control">
+      <span class="material-icons">format_color_fill</span>
+      <span class="settings-row-label">Color</span>
+      <span class="panel-color-name" id="panel-color-name"></span>
+    </div>
+    <div class="panel-color-swatches" id="panel-color-swatches" role="radiogroup" aria-label="Color"></div>
     <div class="settings-separator"></div>
     <div class="settings-row settings-row-control" title="Pinned tabs appear in every window and reopen at the page you pinned them on. Unpin to remove one.">
       <span class="material-icons">push_pin</span>
