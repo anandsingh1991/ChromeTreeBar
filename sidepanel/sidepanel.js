@@ -9,6 +9,11 @@ let reloadTimer = null;
 // Cache for failed favicon URLs - prevents retrying on every render
 const faviconFailureCache = new Set();
 
+// faviconUrl -> { tint, glyph } from analyzeIcon. The tree and the pinned strip re-render
+// on most tab events, so each icon is only ever sampled once.
+const iconAnalysisCache = new Map();
+let iconCtx = null;
+
 // Set by renderPinnedStrip; lets updateActiveTab tell "pinned" from "another window".
 let pinnedTabIds = new Set();
 
@@ -52,6 +57,86 @@ function getFirstLetterFallback(url, title) {
   }
 }
 
+// tint: average of the icon's most common saturated colour, or null for icons that are
+// mostly grey, white or black (GitHub, X, Chrome's default globe), so they keep a neutral pill.
+// glyph: 'dark' or 'light' for a black-or-white logo on a transparent background, which
+// vanishes against a panel of its own shade; the CSS inverts it there. A logo on its own
+// solid square (Wikipedia) always shows its edge, so it gets no glyph.
+function analyzeIcon(img) {
+  if (!iconCtx) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 16;
+    iconCtx = canvas.getContext('2d', { willReadFrequently: true });
+  }
+  iconCtx.clearRect(0, 0, 16, 16);
+  iconCtx.drawImage(img, 0, 0, 16, 16);
+  let px;
+  try {
+    px = iconCtx.getImageData(0, 0, 16, 16).data;
+  } catch {
+    // Only _favicon URLs are same-origin; a cross-origin favIconUrl taints the canvas.
+    return { tint: null, glyph: null };
+  }
+
+  const buckets = new Map();
+  let opaque = 0;
+  let luminance = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i], g = px[i + 1], b = px[i + 2];
+    if (px[i + 3] < 128) continue;
+    opaque++;
+    luminance += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if (Math.max(r, g, b) - Math.min(r, g, b) < 40) continue;
+    const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+    const bucket = buckets.get(key) || { n: 0, r: 0, g: 0, b: 0 };
+    bucket.n++;
+    bucket.r += r;
+    bucket.g += g;
+    bucket.b += b;
+    buckets.set(key, bucket);
+  }
+
+  let best = null;
+  for (const bucket of buckets.values()) {
+    if (!best || bucket.n > best.n) best = bucket;
+  }
+  // A few stray coloured pixels in an otherwise grey icon shouldn't tint the pill.
+  if (best && best.n >= 8) {
+    const tint = `rgb(${Math.round(best.r / best.n)}, ${Math.round(best.g / best.n)}, ${Math.round(best.b / best.n)})`;
+    return { tint, glyph: null };
+  }
+
+  let glyph = null;
+  if (opaque > 0 && opaque < 256 * 0.85) {
+    const average = luminance / opaque;
+    glyph = average < 80 ? 'dark' : average > 190 ? 'light' : null;
+  }
+  return { tint: null, glyph };
+}
+
+// Calls onResult with the icon's analysis: now if cached, otherwise once the image loads.
+function withIconAnalysis($img, cacheKey, onResult) {
+  if (iconAnalysisCache.has(cacheKey)) {
+    onResult(iconAnalysisCache.get(cacheKey));
+    return;
+  }
+  $img.on('load', function () {
+    const analysis = analyzeIcon(this);
+    iconAnalysisCache.set(cacheKey, analysis);
+    onResult(analysis);
+  });
+}
+
+function applyIconGlyph($img, glyph) {
+  if (glyph) $img.addClass(`glyph-${glyph}`);
+}
+
+function applyPinTint($pill, color) {
+  if (!color) return;
+  $pill.addClass('has-tint');
+  $pill[0].style.setProperty('--pin-tint', color);
+}
+
 function createFaviconElement(node) {
   // Single unified function for creating/updating favicon elements with caching
   const faviconUrl = getFaviconUrl(node.data.url, node.data.favIconUrl);
@@ -81,6 +166,7 @@ function createFaviconElement(node) {
       `<span class="tab-favicon tab-letter-icon" style="background-color: ${fallback.color};">${fallback.letter}</span>`
     );
   });
+  withIconAnalysis($favicon, cacheKey, ({ glyph }) => applyIconGlyph($favicon, glyph));
   
   return $favicon;
 }
@@ -138,19 +224,24 @@ async function renderPinnedStrip() {
 
     const faviconUrl = getFaviconUrl(tab.url, tab.favIconUrl);
     const cacheKey = faviconUrl || tab.url;
-    const letterIcon = () => {
-      const fallback = getFirstLetterFallback(tab.url, tab.title);
-      return $(`<span class="pin-letter-icon" style="background-color: ${fallback.color};">${fallback.letter}</span>`);
-    };
+    const fallback = getFirstLetterFallback(tab.url, tab.title);
+    const letterIcon = () =>
+      $(`<span class="pin-letter-icon" style="background-color: ${fallback.color};">${fallback.letter}</span>`);
 
     if (!faviconUrl || faviconFailureCache.has(cacheKey)) {
       $pill.append(letterIcon());
+      applyPinTint($pill, fallback.color);
     } else {
       // .attr (not interpolation) so a quote in the URL can't break out of the attribute.
       const $img = $('<img class="pin-favicon" alt="">').attr('src', faviconUrl);
       $img.on('error', function () {
         faviconFailureCache.add(cacheKey);
         $(this).replaceWith(letterIcon());
+        applyPinTint($pill, fallback.color);
+      });
+      withIconAnalysis($img, cacheKey, ({ tint, glyph }) => {
+        applyPinTint($pill, tint);
+        applyIconGlyph($img, glyph);
       });
       $pill.append($img);
     }

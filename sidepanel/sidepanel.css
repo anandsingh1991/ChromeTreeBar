@@ -386,6 +386,48 @@ body {
   border-color: var(--sys-color-outline);
 }
 
+/* --pin-tint is the icon's main colour, set by JS. Mixing with transparent lets the strip's
+   background show through, so the same percentages work in both light and dark themes. */
+.pinned-pill.has-tint {
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--pin-tint) 2%, transparent),
+    color-mix(in srgb, var(--pin-tint) 8%, transparent));
+  border-color: color-mix(in srgb, var(--pin-tint) 18%, transparent);
+}
+
+.pinned-pill.has-tint:hover {
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--pin-tint) 4%, transparent),
+    color-mix(in srgb, var(--pin-tint) 14%, transparent));
+}
+
+/* box-sizing: border-box keeps the pill the same size with the thicker border. */
+.pinned-pill.has-tint.active-pin {
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--pin-tint) 8%, transparent),
+    color-mix(in srgb, var(--pin-tint) 32%, transparent));
+  border: 2px solid color-mix(in srgb, var(--pin-tint) 60%, transparent);
+}
+
+/* .glyph-dark / .glyph-light mark black-or-white logos on a transparent background (set by
+   analyzeIcon), in the tree and the strip. Invert one only when it matches the panel's shade. */
+body.theme-dark .glyph-dark,
+body.theme-light .glyph-light {
+  filter: invert(1);
+}
+
+@media (prefers-color-scheme: dark) {
+  body.theme-auto .glyph-dark {
+    filter: invert(1);
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  body.theme-auto .glyph-light {
+    filter: invert(1);
+  }
+}
+
 .pinned-pill .pin-favicon {
   width: var(--pin-icon);
   height: var(--pin-icon);
