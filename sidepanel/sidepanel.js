@@ -338,17 +338,27 @@ $(document).ready(async () => {
       treeInstance.clearFilter();
       removeBookmarksFromTree();
     }
-    // Ordered: syncNoDataVisibility counts rendered pills.
-    searchStripRender = renderPinnedStrip().then(syncNoDataVisibility);
+    // Ordered: syncNoDataVisibility counts rendered pills, and the highlight can land on one.
+    searchTargetIndex = 0;
+    searchStripRender = renderPinnedStrip().then(syncNoDataVisibility).then(highlightSearchTarget);
   });
 
   // Must be keydown: `input` events carry no key code, so checking for Escape there
   // never matched. stopPropagation keeps the document-level Escape handlers, which close
   // the overlays, from also reacting while the user is only dismissing a search.
   $('#search-input').on('keydown', function (e) {
-    if (e.key !== 'Escape' || !tree) return;
-    e.stopPropagation();
-    clearSearch();
+    if (!tree || e.originalEvent.isComposing) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveSearchTarget(e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key === 'Enter') {
+      searchStripRender.then(() => {
+        if (openSearchTarget()) clearSearch();
+      });
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      clearSearch();
+    }
   });
 
   $('#clear-search').on('click', function () {
@@ -358,6 +368,7 @@ $(document).ready(async () => {
   function clearSearch() {
     $('#search-input').val('');
     $('#clear-search').hide();
+    clearSearchHighlight();
     const treeInstance = tree;
     treeInstance.clearFilter();
     removeBookmarksFromTree();
@@ -856,14 +867,12 @@ async function openPopupSearch(tabId) {
   await chrome.action.setPopup({ tabId, popup: '' });
 }
 
-// The in-page box (page-search.js) types into this panel's search box, so its results are the
-// panel's own; the highlighted one is what Enter opens.
-const pageSearchWindowId = chrome.windows.getCurrent().then(win => win.id);
+// The result ↑/↓ highlight and Enter opens, from this panel's search box or the box Alt+S puts
+// on the page (page-search.js), which types into this one so its results are the panel's own.
 let searchStripRender = Promise.resolve();
-let pageSearchIndex = 0;
-let pageSearchTyped = false;
+let searchTargetIndex = 0;
 
-function pageSearchTargets() {
+function searchTargets() {
   if (!$('#search-input').val().trim()) return [];
   const pills = [...document.querySelectorAll('#pinned-strip .pinned-pill')];
   const rows = [...document.querySelectorAll('#tree span.fancytree-node.fancytree-match')].filter(span => {
@@ -874,24 +883,42 @@ function pageSearchTargets() {
   return [...pills, ...rows];
 }
 
-function clearPageSearchHighlight() {
-  document.querySelectorAll('.page-search-target').forEach(el => el.classList.remove('page-search-target'));
+function clearSearchHighlight() {
+  document.querySelectorAll('.search-target').forEach(el => el.classList.remove('search-target'));
 }
 
-function highlightPageSearchTarget() {
-  clearPageSearchHighlight();
-  const targets = pageSearchTargets();
-  pageSearchIndex = Math.max(0, Math.min(pageSearchIndex, targets.length - 1));
-  const target = targets[pageSearchIndex];
+function highlightSearchTarget() {
+  clearSearchHighlight();
+  const targets = searchTargets();
+  searchTargetIndex = Math.max(0, Math.min(searchTargetIndex, targets.length - 1));
+  const target = targets[searchTargetIndex];
   if (target) {
-    target.classList.add('page-search-target');
+    target.classList.add('search-target');
     target.scrollIntoView({ block: 'nearest' });
   }
   return target;
 }
 
+function moveSearchTarget(delta) {
+  searchTargetIndex += delta;
+  highlightSearchTarget();
+}
+
+// Returns whether there was a result to open. Callers wait for searchStripRender first, or
+// a quick Enter after typing could open a pill from the previous query.
+function openSearchTarget() {
+  const target = highlightSearchTarget();
+  if (!target) return false;
+  if (target.classList.contains('pinned-pill')) target.click();
+  else openNode($.ui.fancytree.getNode(target));
+  return true;
+}
+
+const pageSearchWindowId = chrome.windows.getCurrent().then(win => win.id);
+let pageSearchTyped = false;
+
 function endPageSearch(clearQuery) {
-  clearPageSearchHighlight();
+  clearSearchHighlight();
   // Only undo a query the box typed, not one already in the panel before Alt+S.
   if (clearQuery && pageSearchTyped) $('#search-input').val('').trigger('input');
   pageSearchTyped = false;
@@ -903,17 +930,12 @@ async function handlePageSearch(message) {
 
   if (message.action === 'query') {
     pageSearchTyped = true;
-    pageSearchIndex = 0;
     $('#search-input').val(message.query).trigger('input');
-    await searchStripRender;
-    highlightPageSearchTarget();
   } else if (message.action === 'move') {
-    pageSearchIndex += message.delta;
-    highlightPageSearchTarget();
+    moveSearchTarget(message.delta);
   } else if (message.action === 'open') {
-    const target = highlightPageSearchTarget();
-    if (target && target.classList.contains('pinned-pill')) target.click();
-    else if (target) openNode($.ui.fancytree.getNode(target));
+    await searchStripRender;
+    openSearchTarget();
     endPageSearch(true);
   } else if (message.action === 'cancel') {
     endPageSearch(true);
@@ -970,6 +992,8 @@ async function reloadTree() {
     // Re-apply filter if searching
     if (isSearching) {
       tree.filterBranches(makeSearchMatcher(query));
+      // The rows were rebuilt, so the highlight has to be put back.
+      highlightSearchTarget();
     }
   }, 150);
 }
