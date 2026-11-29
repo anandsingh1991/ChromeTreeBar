@@ -334,7 +334,7 @@ $(document).ready(async () => {
       removeBookmarksFromTree();
     }
     // Ordered: syncNoDataVisibility counts rendered pills.
-    renderPinnedStrip().then(syncNoDataVisibility);
+    searchStripRender = renderPinnedStrip().then(syncNoDataVisibility);
   });
 
   // Must be keydown: `input` events carry no key code, so checking for Escape there
@@ -359,6 +359,20 @@ $(document).ready(async () => {
     renderPinnedStrip();
   }
 });
+
+function openNode(node) {
+  // Handle bookmark clicks - open in new tab
+  if (node.data.isBookmark && node.data.url) {
+    chrome.runtime.sendMessage({ type: 'OPEN_BOOKMARK', url: node.data.url });
+    return;
+  }
+
+  // Handle tab activation
+  if (!node.data.isBookmarkFolder && !node.data.isGroup) {
+    const tabId = parseInt(node.key);
+    chrome.runtime.sendMessage({ type: 'ACTIVATE_TAB', tabId });
+  }
+}
 
 async function initTree() {
   console.time('🕐 TOTAL: initTree');
@@ -565,21 +579,7 @@ async function initTree() {
         saveTreeStructure();
       }
     },
-    activate: (event, data) => {
-      const node = data.node;
-      
-      // Handle bookmark clicks - open in new tab
-      if (node.data.isBookmark && node.data.url) {
-        chrome.runtime.sendMessage({ type: 'OPEN_BOOKMARK', url: node.data.url });
-        return;
-      }
-      
-      // Handle tab activation
-      if (!node.data.isBookmarkFolder && !node.data.isGroup) {
-        const tabId = parseInt(node.key);
-        chrome.runtime.sendMessage({ type: 'ACTIVATE_TAB', tabId });
-      }
-    },
+    activate: (event, data) => openNode(data.node),
     renderNode: (event, data) => {
       const node = data.node;
       const $span = $(node.span);
@@ -820,8 +820,13 @@ function handleBackgroundMessage(message) {
   } else if (message.type === 'FOCUS_SEARCH') {
     // Every window's panel gets the broadcast; only the one the shortcut was pressed in reacts.
     chrome.windows.getCurrent().then(win => {
-      if (win.id === message.windowId) focusSearch();
+      if (win.id !== message.windowId) return;
+      focusSearch();
+      // Chrome never gives keyboard focus to an already-open panel, so search from the page.
+      if (!document.hasFocus()) showPageSearch(message.tabId);
     });
+  } else if (message.type === 'PAGE_SEARCH') {
+    handlePageSearch(message);
   }
 }
 
@@ -830,6 +835,86 @@ function focusSearch() {
   const input = document.getElementById('search-input');
   input.focus();
   input.select();
+}
+
+// Pages Chrome keeps extensions out of (chrome://, the New Tab page, the Web Store) reject the
+// script; the same box then opens as the toolbar icon's popup instead.
+function showPageSearch(tabId) {
+  chrome.scripting.executeScript({ target: { tabId }, files: ['sidepanel/page-search-inject.js'] })
+    .catch(() => openPopupSearch(tabId));
+}
+
+// The icon has no popup (clicking it toggles the panel), so one is set only long enough to open.
+async function openPopupSearch(tabId) {
+  await chrome.action.setPopup({ tabId, popup: 'sidepanel/page-search.html?popup' });
+  await chrome.action.openPopup({ windowId: await pageSearchWindowId }).catch(() => {});
+  await chrome.action.setPopup({ tabId, popup: '' });
+}
+
+// The in-page box (page-search.js) types into this panel's search box, so its results are the
+// panel's own; the highlighted one is what Enter opens.
+const pageSearchWindowId = chrome.windows.getCurrent().then(win => win.id);
+let searchStripRender = Promise.resolve();
+let pageSearchIndex = 0;
+let pageSearchTyped = false;
+
+function pageSearchTargets() {
+  if (!$('#search-input').val().trim()) return [];
+  const pills = [...document.querySelectorAll('#pinned-strip .pinned-pill')];
+  const rows = [...document.querySelectorAll('#tree span.fancytree-node.fancytree-match')].filter(span => {
+    const node = $.ui.fancytree.getNode(span);
+    return span.offsetParent && !node.data.isBookmarkFolder && !node.data.isGroup;
+  });
+  return [...pills, ...rows];
+}
+
+function clearPageSearchHighlight() {
+  document.querySelectorAll('.page-search-target').forEach(el => el.classList.remove('page-search-target'));
+}
+
+function highlightPageSearchTarget() {
+  clearPageSearchHighlight();
+  const targets = pageSearchTargets();
+  pageSearchIndex = Math.max(0, Math.min(pageSearchIndex, targets.length - 1));
+  const target = targets[pageSearchIndex];
+  if (target) {
+    target.classList.add('page-search-target');
+    target.scrollIntoView({ block: 'nearest' });
+  }
+  return target;
+}
+
+function endPageSearch(clearQuery) {
+  clearPageSearchHighlight();
+  // Only undo a query the box typed, not one already in the panel before Alt+S.
+  if (clearQuery && pageSearchTyped) $('#search-input').val('').trigger('input');
+  pageSearchTyped = false;
+}
+
+async function handlePageSearch(message) {
+  // Every window's panel hears every box; only the one in the box's window reacts.
+  if (message.windowId !== await pageSearchWindowId) return;
+
+  if (message.action === 'query') {
+    pageSearchTyped = true;
+    pageSearchIndex = 0;
+    $('#search-input').val(message.query).trigger('input');
+    await searchStripRender;
+    highlightPageSearchTarget();
+  } else if (message.action === 'move') {
+    pageSearchIndex += message.delta;
+    highlightPageSearchTarget();
+  } else if (message.action === 'open') {
+    const target = highlightPageSearchTarget();
+    if (target && target.classList.contains('pinned-pill')) target.click();
+    else if (target) openNode($.ui.fancytree.getNode(target));
+    endPageSearch(true);
+  } else if (message.action === 'cancel') {
+    endPageSearch(true);
+  } else if (message.action === 'close') {
+    // Clicked away, maybe onto a result: keep the results showing.
+    endPageSearch(false);
+  }
 }
 
 // Queue a reload with debounce

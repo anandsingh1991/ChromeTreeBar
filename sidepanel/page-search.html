@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="UTF-8">
+  <title>ChromeTreeBar search</title>
+  <!-- The panel's own stylesheets, so the box is the panel's search box in every theme and color. -->
+  <link rel="stylesheet" href="sidepanel.css">
+  <link rel="stylesheet" href="colors.css">
+  <style>
+    /* The frame is larger than the box so its shadow isn't clipped; the rest stays see-through. */
+    html,
+    body {
+      background: transparent;
+    }
+
+    #search-container {
+      background: transparent;
+      padding: 12px 16px 16px;
+    }
+
+    #search-input,
+    #search-input:focus {
+      padding-right: 150px;
+      box-shadow: 0 0 0 2px var(--sys-color-primary-container),
+        0 2px 6px 2px rgba(0, 0, 0, 0.15), 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+    }
+
+    /* Toolbar popup (pages extensions can't touch): Chrome sizes it to this and can't make it
+       see-through, so the panel's background fills the frame around the same box. */
+    html.in-popup,
+    html.in-popup body {
+      width: 472px;
+      height: 68px;
+    }
+
+    html.in-popup body {
+      background: var(--sys-color-background);
+    }
+
+    .page-search-hint {
+      position: absolute;
+      right: 30px;
+      font-size: 11px;
+      color: var(--sys-color-on-surface-variant);
+      pointer-events: none;
+    }
+
+    .page-search-hint kbd {
+      font: inherit;
+      padding: 1px 5px;
+      border-radius: 4px;
+      /* Not --sys-color-surface-hover: in some dark palettes it's nearly the box's own color. */
+      background: color-mix(in srgb, var(--sys-color-on-surface) 10%, var(--sys-color-surface));
+    }
+  </style>
+</head>
+
+<body>
+  <div id="search-container">
+    <span class="material-icons search-icon">search</span>
+    <input type="text" id="search-input" placeholder="Search tabs and bookmarks..." autocomplete="off">
+    <span class="page-search-hint"><kbd>Enter</kbd> open · <kbd>Esc</kbd> close</span>
+  </div>
+  <script src="page-search.js"></script>
+</body>
+
+</html>

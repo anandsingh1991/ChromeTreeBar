@@ -9,7 +9,16 @@
     "storage",
     "tabGroups",
     "favicon",
-    "bookmarks"
+    "bookmarks",
+    "activeTab",
+    "scripting"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["sidepanel/page-search.html"],
+      "matches": ["<all_urls>"],
+      "use_dynamic_url": true
+    }
   ],
   "background": {
     "service_worker": "background.js",

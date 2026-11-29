@@ -86,7 +86,8 @@ body.theme-light {
 }
 
 /* Light theme customizations - Override dark mode media query */
-body.theme-light .fancytree-container .fancytree-node:hover span.fancytree-title {
+body.theme-light .fancytree-container .fancytree-node:hover span.fancytree-title,
+body.theme-light .fancytree-container .fancytree-node.page-search-target span.fancytree-title {
   background: var(--sys-color-surface-hover) !important;
 }
 
@@ -152,7 +153,8 @@ body.theme-dark {
 }
 
 /* Dark theme customizations - Applied when body.theme-dark */
-body.theme-dark .fancytree-container .fancytree-node:hover span.fancytree-title {
+body.theme-dark .fancytree-container .fancytree-node:hover span.fancytree-title,
+body.theme-dark .fancytree-container .fancytree-node.page-search-target span.fancytree-title {
   background: rgba(255, 255, 255, 0.08) !important;
 }
 
@@ -234,7 +236,8 @@ body.theme-auto {
   }
   
   /* Lighter hover background for better contrast in dark mode */
-  body.theme-auto .fancytree-container .fancytree-node:hover span.fancytree-title {
+  body.theme-auto .fancytree-container .fancytree-node:hover span.fancytree-title,
+  body.theme-auto .fancytree-container .fancytree-node.page-search-target span.fancytree-title {
     background: rgba(255, 255, 255, 0.08) !important;
   }
   
@@ -390,7 +393,8 @@ body {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.pinned-pill:hover {
+.pinned-pill:hover,
+.pinned-pill.page-search-target {
   background: var(--sys-color-surface-hover);
 }
 
@@ -408,7 +412,8 @@ body {
   border-color: color-mix(in srgb, var(--pin-tint) 18%, transparent);
 }
 
-.pinned-pill.has-tint:hover {
+.pinned-pill.has-tint:hover,
+.pinned-pill.has-tint.page-search-target {
   background: linear-gradient(to bottom,
     color-mix(in srgb, var(--pin-tint) 4%, transparent),
     color-mix(in srgb, var(--pin-tint) 14%, transparent));
@@ -598,8 +603,9 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
   vertical-align: middle !important;
 }
 
-/* Hover State */
-.fancytree-container .fancytree-node:hover span.fancytree-title {
+/* Hover State; .page-search-target is the result Enter opens from the in-page search box. */
+.fancytree-container .fancytree-node:hover span.fancytree-title,
+.fancytree-container .fancytree-node.page-search-target span.fancytree-title {
   background: var(--sys-color-surface-hover);
 }
 
