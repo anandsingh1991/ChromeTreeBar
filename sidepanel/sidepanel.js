@@ -1,4 +1,4 @@
-import { untitledGroupLabel } from '../lib/tree-logic.mjs';
+import { untitledGroupLabel, compactBookmarkResults } from '../lib/tree-logic.mjs';
 
 let tree; // Fancytree instance, not the jQuery element — call its methods directly
 let lastClickedNode = null;
@@ -261,24 +261,29 @@ function makeSearchMatcher(query) {
   return (node) => matchesQuery(query, node.title, node.data && node.data.url);
 }
 
-function addBookmarksToTree() {
+// Null when no bookmark matches, so no empty "Bookmarks" header is shown.
+function bookmarkResultsNode(bookmarks, query) {
+  const children = compactBookmarkResults(bookmarks, makeSearchMatcher(query));
+  if (children.length === 0) return null;
+  return {
+    key: 'bookmarks-root',
+    title: 'Bookmarks',
+    folder: true,
+    expanded: true,
+    children,
+    data: { isBookmarkFolder: true },
+    icon: false
+  };
+}
+
+// Rebuilt for every query: which folders are shown, and which get merged, depends on it.
+function addBookmarksToTree(query) {
   if (!tree) return;
   if (!window.bookmarksData) return;
-  
-  const rootNode = tree.getRootNode();
-  const hasBookmarks = rootNode.children.some(child => child.key === 'bookmarks-root');
-  
-  if (!hasBookmarks) {
-    rootNode.addChildren({
-      key: 'bookmarks-root',
-      title: 'Bookmarks',
-      folder: true,
-      expanded: true,
-      children: window.bookmarksData,
-      data: { isBookmarkFolder: true },
-      icon: false
-    });
-  }
+
+  removeBookmarksFromTree();
+  const results = bookmarkResultsNode(window.bookmarksData, query);
+  if (results) tree.getRootNode().addChildren(results);
 }
 
 function removeBookmarksFromTree() {
@@ -324,7 +329,7 @@ $(document).ready(async () => {
 
     if (query) {
       $('#clear-search').show();
-      addBookmarksToTree();
+      addBookmarksToTree(query);
 
       const matchCount = treeInstance.filterBranches(makeSearchMatcher(query));
       console.log(`Search query: "${query}", Matches: ${matchCount}`);
@@ -361,9 +366,9 @@ $(document).ready(async () => {
 });
 
 function openNode(node) {
-  // Handle bookmark clicks - open in new tab
-  if (node.data.isBookmark && node.data.url) {
-    chrome.runtime.sendMessage({ type: 'OPEN_BOOKMARK', url: node.data.url });
+  // Handle bookmark clicks - open in new tab. Folders have no URL and nothing to open.
+  if (node.data.isBookmark) {
+    if (node.data.url) chrome.runtime.sendMessage({ type: 'OPEN_BOOKMARK', url: node.data.url });
     return;
   }
 
@@ -609,7 +614,7 @@ async function initTree() {
         
         // Bookmarks icon + title
         $title.html(`
-          <span class="material-icons bookmark-icon" style="font-size: 18px; margin-right: 8px;">bookmarks</span>
+          <span class="material-icons bookmark-icon">bookmarks</span>
           <span class="bookmark-title-text">${escapeHtml(node.title)}</span>
         `);
         return;
@@ -622,7 +627,7 @@ async function initTree() {
         // Folders keep a folder glyph; leaf bookmarks show the real site favicon
         // (with letter fallback) so rows are visually distinguishable like native.
         if (node.folder) {
-          $title.append(`<span class="material-icons bookmark-icon" style="font-size: 16px;">folder</span>`);
+          $title.append(`<span class="material-icons bookmark-icon" style="font-size: 16px;">folder_open</span>`);
         } else {
           $title.append(createFaviconElement(node));
         }
@@ -863,7 +868,8 @@ function pageSearchTargets() {
   const pills = [...document.querySelectorAll('#pinned-strip .pinned-pill')];
   const rows = [...document.querySelectorAll('#tree span.fancytree-node.fancytree-match')].filter(span => {
     const node = $.ui.fancytree.getNode(span);
-    return span.offsetParent && !node.data.isBookmarkFolder && !node.data.isGroup;
+    const isFolderRow = node.data.isBookmarkFolder || node.data.isGroup || (node.data.isBookmark && node.folder);
+    return span.offsetParent && !isFolderRow;
   });
   return [...pills, ...rows];
 }
@@ -939,24 +945,12 @@ async function reloadTree() {
     if (!tree) return; // Guard against race condition
     
     const rootNode = tree.getRootNode();
-    const isSearching = $('#search-input').val().trim().length > 0;
-    
+    const query = $('#search-input').val().trim();
+    const isSearching = query.length > 0;
+
     // Build tree with or without bookmarks based on search state
-    let combinedTree = filteredTree;
-    if (isSearching) {
-      combinedTree = [
-        ...filteredTree,
-        {
-          key: 'bookmarks-root',
-          title: 'Bookmarks',
-          folder: true,
-          expanded: true,
-          children: bookmarksResponse.bookmarks,
-          data: { isBookmarkFolder: true },
-          icon: false
-        }
-      ];
-    }
+    const bookmarkResults = isSearching && bookmarkResultsNode(bookmarksResponse.bookmarks, query);
+    const combinedTree = bookmarkResults ? [...filteredTree, bookmarkResults] : filteredTree;
     
     // removeChildren() below destroys these node objects; stale refs leave a ghost
     // selection that blocks dragStart for every fresh node.
@@ -975,7 +969,7 @@ async function reloadTree() {
 
     // Re-apply filter if searching
     if (isSearching) {
-      tree.filterBranches(makeSearchMatcher($('#search-input').val().trim()));
+      tree.filterBranches(makeSearchMatcher(query));
     }
   }, 150);
 }

@@ -646,20 +646,27 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
 /* Bookmarks Root Folder Styling */
 .bookmarks-root-header {
   background: transparent !important;
-  margin-top: 12px;
-  padding-top: 8px !important;
+  margin-top: 6px;
+  padding-top: 4px !important;
   border-top: 1px solid var(--sys-color-outline-variant);
 }
 
+/* Laid out like the Tab groups dialog header. */
 .bookmarks-root-header .fancytree-title {
   background: transparent !important;
-  color: var(--sys-color-on-surface-variant) !important;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--sys-color-on-surface) !important;
   font-weight: 500;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  padding: 4px 8px !important;
+  font-size: 13px;
+  padding: 0 12px !important;
   cursor: pointer;
+}
+
+.bookmarks-root-header .bookmark-icon {
+  font-size: 16px;
+  color: var(--sys-color-on-surface-variant);
 }
 
 .bookmarks-root-header:hover .fancytree-title {
@@ -699,9 +706,14 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
   color: var(--sys-color-on-surface);
 }
 
-/* Bookmark folders (nested) */
+/* Bookmark folders (nested): muted, so they don't compete with the results they hold. */
 .bookmark-node.fancytree-folder .bookmark-icon {
   color: var(--sys-color-on-surface-variant);
+  opacity: 0.8;
+}
+
+span.bookmark-node.fancytree-folder .bookmark-title-text {
+  color: var(--sys-color-on-surface-variant) !important;
 }
 
 /* Prevent bookmark nodes from showing active/selected states like tabs */
