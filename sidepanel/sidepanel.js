@@ -204,6 +204,7 @@ async function renderPinnedStrip() {
     ? allPinned.filter(t => matchesQuery(query, t.title, t.url))
     : allPinned;
 
+  hidePinTooltip();
   strip.innerHTML = '';
   if (pinned.length === 0) {
     strip.style.display = 'none';
@@ -219,7 +220,7 @@ async function renderPinnedStrip() {
   pinned.forEach(tab => {
     const $pill = $('<div class="pinned-pill"></div>')
       .toggleClass('active-pin', tab.active)
-      .attr('title', tab.title || tab.url)
+      .data('label', tab.title || tab.url)
       .data('tabId', tab.id);
 
     const faviconUrl = getFaviconUrl(tab.url, tab.favIconUrl);
@@ -248,6 +249,28 @@ async function renderPinnedStrip() {
 
     strip.appendChild($pill[0]);
   });
+}
+
+// Pills show only an icon, so this is where a pinned tab's title appears. Drawn by the panel
+// instead of a title attribute so it looks like the menus.
+const pinTooltip = document.getElementById('pin-tooltip');
+let pinTooltipTimer = null;
+
+function showPinTooltip(pill) {
+  pinTooltip.textContent = $(pill).data('label');
+  pinTooltip.classList.add('show');
+  // Measured at the left edge: at its last position the label may be squeezed narrower.
+  pinTooltip.style.left = '0px';
+  const pillRect = pill.getBoundingClientRect();
+  const tipWidth = pinTooltip.offsetWidth;
+  const left = pillRect.left + (pillRect.width - tipWidth) / 2;
+  pinTooltip.style.left = `${Math.max(8, Math.min(left, window.innerWidth - tipWidth - 8))}px`;
+  pinTooltip.style.top = `${pillRect.bottom + 6}px`;
+}
+
+function hidePinTooltip() {
+  clearTimeout(pinTooltipTimer);
+  pinTooltip.classList.remove('show');
 }
 
 // Shared by the tree filter and the pinned strip so the two can't disagree on a match.
@@ -310,6 +333,14 @@ $(document).ready(async () => {
     e.preventDefault();
     showPinnedContextMenu(e, $(this).data('tabId'));
   });
+
+  $('#pinned-strip').on('mouseenter', '.pinned-pill', function () {
+    clearTimeout(pinTooltipTimer);
+    pinTooltipTimer = setTimeout(() => showPinTooltip(this), 2000);
+  });
+
+  $('#pinned-strip').on('mouseleave', '.pinned-pill', hidePinTooltip);
+  $('#pinned-strip').on('mousedown scroll', hidePinTooltip);
 
   // Search Logic
   $('#search-input').on('input', function (e) {
