@@ -1,28 +1,36 @@
 # Store listing artwork
 
-`build.sh` composites the Chrome Web Store screenshots, promo tiles, and the GitHub hero from raw side-panel captures. Only the script is tracked — `raw/` and `out/` are gitignored, since the captures are re-shootable and the renders only ever go to the dashboard.
+The Chrome Web Store screenshots, promo tiles, and the README images are rendered from the real side panel, not mock-ups. Each page in `compose/` is an extension page that embeds `sidepanel.html` in an iframe, points it at a prepared "scene" window, and lays it out with headline copy. `build.sh` then sizes the 2x captures for the Store and the README.
+
+`compose/` and `build.sh` are tracked. `raw/` (captures) and `out/` (renders) are gitignored, since both are re-shootable and the renders only go to the dashboard or `docs/images/`.
 
 ## Rebuilding
 
-Needs ImageMagick 7 (`brew install imagemagick`).
+Use a throwaway Chrome profile with the unpacked extension loaded from the repo root (the compose pages are served from it as `chrome-extension://<id>/store-assets/compose/…`). The steps below were run with the chrome-devtools MCP browser.
 
-```bash
-cd store-assets && ./build.sh   # reads raw/trim-*.png, writes out/
-```
+1. Open `compose/setup.html`. It opens the scene window (pins, two tab groups, nested Wikipedia and React tabs), adds the bookmarks the search shot finds, and writes four saved groups. It changes that profile's bookmarks and settings and turns "Keep pinned tabs" off, so the scene's pins stay in their window; the compose pages show the switch as on.
+2. Capture the scene's active tab (react.dev useState) at a 1100x900 viewport, 2x, as `raw/page-usestate.png`. It is the page shown in the browser frames.
+3. For each compose page, set the viewport, wait for the page title to become `ready`, and save a 2x screenshot as `raw/cap-<page name>.png`:
 
-## Recapturing the panel
+| Page | Viewport (CSS px, 2x) |
+|---|---|
+| `shot-1-tree` … `shot-5-menu` | 1280x800 |
+| `github-hero` | 1600x900 |
+| `promo-marquee` | 1400x560 |
+| `promo-small`, `readme-groups`, `readme-search` | 800x600 (cropped by `build.sh`; Chrome won't lay out a window as narrow as 440px) |
 
-`raw/trim-*.png` are cropped from full-panel screenshots taken at 420x800 with a 2x device pixel ratio (so 1212x1600). To reshoot: load the extension unpacked, open the side panel with a representative set of tabs — a couple of colored groups, two or three levels of nesting, and 5-6 pinned tabs so the pills visibly shrink — then crop out the empty band between the last row and the action bar.
+4. Run `./build.sh` (needs ImageMagick 7, `brew install imagemagick`).
 
-The crops are framed per shot, not uniformly: `trim-groups` and `trim-menu` are tight around the dialog and context menu so those stay legible once scaled into the 1280x800 frame. `build.sh` bounds the panel on both axes (`560x680>`) — scaling by height alone made the shorter crops wide enough to run under the caption text.
+Copy lives in each compose page's HTML; per-image setup (which dialog or menu is open, search query, panel colors) is in `compose/shots.js`.
 
 ## Output
 
 | File | Size | Where it goes |
 |---|---|---|
-| `screenshot-1-tree.png` … `-5-theme.png` | 1280x800 | Store listing screenshots (max 5) |
+| `screenshot-1-tree.png` … `-5-menu.png` | 1280x800 | Store listing screenshots (max 5) |
 | `promo-small-440x280.png` | 440x280 | Store small promo tile |
 | `promo-marquee-1400x560.png` | 1400x560 | Store marquee promo tile |
-| `github-hero.png` | 1600x900 | Copied to `docs/images/hero.png` for the README |
+| `github-hero.png` | 1600x900 | Copied to `docs/images/hero.png` |
+| `panel-groups.png`, `panel-search.png` | 880 wide (2x) | Copied to `docs/images/` |
 
-Captions live in the `shot` calls in `build.sh`. Keep headlines under ~470px at 46pt Arial Bold and subhead lines under ~470px at 25pt regular, or they collide with the panel — the script does not wrap or check.
+The Store rejects images with alpha, so `build.sh` flattens every render onto white.

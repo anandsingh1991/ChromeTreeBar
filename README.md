@@ -4,7 +4,7 @@
 
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-blue?logo=googlechrome)](https://chromewebstore.google.com/detail/chrometreebar/lagpggegakalnfipjmknjmachimpngfg)
 
-![ChromeTreeBar side panel showing tabs nested in a tree, with colored tab groups and a pinned tabs strip](docs/images/hero.png)
+![ChromeTreeBar docked in Chrome's side panel, showing tabs nested under the pages that opened them, two colored tab groups, and pinned tabs as tinted pills](docs/images/hero.png)
 
 ## 🚀 Install
 
@@ -37,7 +37,7 @@ Your Chrome Bookmarks are available right alongside your active tabs. Access you
 ### 🔎 Instant Search
 Looking for that one article you opened 2 hours ago? Use the built-in search bar to instantly filter your open tabs and bookmarks by title or URL. Pinned tabs are filtered too.
 
-<img src="docs/images/panel-search.png" alt="Searching for &quot;chrome&quot; filters the tree and the pinned strip down to matching tabs" width="380">
+<img src="docs/images/panel-search.png" alt="Searching for &quot;react&quot; shows the matching tabs with the top result highlighted, and the matching bookmarks under their folders" width="380">
 
 ### 🖱️ Advanced Context Menu
 Right-click any tab or group to unlock powerful actions:

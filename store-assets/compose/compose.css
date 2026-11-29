@@ -1,0 +1,110 @@
+@font-face { font-family: 'Roboto'; font-weight: 400; src: url('../../fonts/Roboto-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'Roboto'; font-weight: 500; src: url('../../fonts/Roboto-Medium.woff2') format('woff2'); }
+@font-face { font-family: 'Material Icons'; src: url('../../fonts/MaterialIcons-Regular.woff2') format('woff2'); }
+
+:root {
+  --ink: #1b1f2a;
+  --ink-soft: #4a5163;
+  --blue: #1a73e8;
+  --blue-soft: #d3e3fd;
+  --line: #dfe3eb;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  overflow: hidden;
+  font-family: 'Roboto', system-ui, sans-serif;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mi { font-family: 'Material Icons'; font-weight: normal; font-style: normal; line-height: 1; letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap; font-feature-settings: 'liga'; }
+
+/* Canvas: a light wash with two soft colour blooms, so white UI still lifts off it. */
+.canvas {
+  position: relative;
+  /* clip, not hidden: a focused field in a panel that runs off the edge would scroll a hidden box. */
+  overflow: clip;
+  background:
+    radial-gradient(900px 600px at 100% 0%, rgba(161, 66, 244, 0.10), transparent 60%),
+    radial-gradient(1000px 700px at 85% 110%, rgba(26, 115, 232, 0.16), transparent 60%),
+    radial-gradient(700px 500px at 0% 100%, rgba(52, 168, 83, 0.07), transparent 60%),
+    linear-gradient(160deg, #f6f8fc 0%, #eef2fa 55%, #e8eef9 100%);
+}
+
+.copy { position: absolute; }
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border-radius: 999px;
+  background: #fff; color: var(--blue);
+  font-size: 15px; font-weight: 500; letter-spacing: 0.2px;
+  box-shadow: 0 1px 2px rgba(27, 31, 42, 0.08), 0 0 0 1px rgba(26, 115, 232, 0.14);
+}
+.eyebrow .mi { font-size: 18px; }
+.headline { margin: 22px 0 0; font-size: 54px; line-height: 1.08; font-weight: 500; letter-spacing: -1px; }
+.sub { margin: 20px 0 0; font-size: 22px; line-height: 1.45; color: var(--ink-soft); }
+.points { margin: 30px 0 0; padding: 0; list-style: none; display: grid; gap: 14px; }
+.points li { display: flex; align-items: center; gap: 14px; font-size: 19px; color: var(--ink); }
+.points .mi {
+  font-size: 20px; color: var(--blue); width: 36px; height: 36px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center; background: #fff;
+  box-shadow: 0 1px 2px rgba(27, 31, 42, 0.08), 0 0 0 1px rgba(26, 115, 232, 0.12);
+}
+
+kbd {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 46px; height: 46px; padding: 0 14px; border-radius: 12px;
+  font: 500 22px 'Roboto', sans-serif; color: var(--ink); background: #fff;
+  box-shadow: 0 2px 0 #c9d1e0, 0 0 0 1px #d5dbe6, 0 6px 14px rgba(27, 31, 42, 0.08);
+}
+.keys { display: inline-flex; align-items: center; gap: 10px; font-size: 22px; color: var(--ink-soft); }
+
+/* Browser window: a plain, Chrome-like frame (not a replica), so the panel reads as docked. */
+.browser {
+  position: absolute;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 30px 60px -20px rgba(27, 31, 42, 0.30), 0 0 0 1px rgba(27, 31, 42, 0.08);
+  display: flex; flex-direction: column;
+}
+.tabstrip { height: 40px; flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 0 12px; background: #dfe5f1; }
+.lights { display: flex; gap: 8px; align-self: center; margin-right: 14px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #c4cbd8; }
+.btab {
+  height: 32px; width: 220px; display: flex; align-items: center; gap: 10px; padding: 0 14px;
+  font-size: 13px; color: #3c4252; border-radius: 10px 10px 0 0; white-space: nowrap; overflow: hidden;
+}
+.btab img { width: 16px; height: 16px; flex: none; }
+.btab span { overflow: hidden; text-overflow: ellipsis; }
+.btab.active { background: #fff; color: var(--ink); }
+.toolbar { height: 44px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: #fff; border-bottom: 1px solid #e7eaf0; }
+.toolbar .mi { font-size: 20px; color: #5f6573; }
+.omnibox {
+  flex: 1; height: 32px; border-radius: 16px; background: #eef1f6; display: flex; align-items: center;
+  gap: 10px; padding: 0 14px; font-size: 14px; color: #3c4252; white-space: nowrap; overflow: hidden;
+}
+.omnibox .mi { font-size: 16px; }
+.ext-btn { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--blue-soft); }
+.ext-btn img { width: 18px; height: 18px; }
+.viewport { flex: 1; display: flex; min-height: 0; background: #fff; }
+.page { flex: 1; min-width: 0; overflow: hidden; position: relative; background: #fff; }
+.page img { display: block; max-width: none; }
+
+/* Chrome's side panel: its own header above the extension page. */
+.sidepanel { flex: none; display: flex; flex-direction: column; border-right: 1px solid #e3e7ee; background: #fff; overflow: hidden; }
+.sp-header { flex: none; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 14px; font-size: 14px; font-weight: 500; color: #2a2f3b; }
+.sp-header img { width: 18px; height: 18px; }
+.sp-header .grow { flex: 1; }
+.sp-header .mi { font-size: 18px; color: #6b7180; }
+
+/* Real panel, scaled with transform so it stays sharp at 2x. */
+.panel-host { position: relative; overflow: hidden; flex: none; }
+.panel-host iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: transparent; }
+
+.card {
+  position: absolute; border-radius: 18px; overflow: hidden; background: #fff;
+  box-shadow: 0 30px 60px -24px rgba(27, 31, 42, 0.35), 0 0 0 1px rgba(27, 31, 42, 0.07);
+}
