@@ -5,6 +5,7 @@ import {
   capSavedGroups,
   untitledGroupLabel,
   matchPinnedTabs,
+  createRestoreMatcher,
 } from './lib/tree-logic.mjs';
 
 // Set to true to enable verbose per-event logging during development.
@@ -17,6 +18,12 @@ const groupMap = new Map(); // Store Chrome Tab Groups
 let isInitializing = false;
 let initializationPromise = null;
 const eventQueue = [];
+
+// After a browser restart every tab has a new id, so the saved nesting is matched to the
+// restored tabs by URL instead, as each one arrives (see matchRestoredTab).
+const RESTORE_MATCH_MS = 60000;
+let restoreMatcher = null;
+let restoreMatchUntil = 0;
 
 // --- Saved Groups (v1.2.0) ---
 const SAVED_GROUPS_LIMIT = 50;
@@ -83,6 +90,20 @@ async function initializeTree() {
     DEBUG && console.timeEnd('Init:Storage');
     const storedTree = stored.tabTree || {};
 
+    // storage.session is empty only in a new browser session (or after an extension reload,
+    // when ids still match and little is left to pair), not when the worker wakes up.
+    const { treeSessionSeen } = await chrome.storage.session.get('treeSessionSeen');
+    if (!treeSessionSeen) {
+      chrome.storage.session.set({ treeSessionSeen: true });
+      const openIds = new Set(tabs.map(t => t.id));
+      const closed = Object.values(storedTree).filter(n => !openIds.has(n.tabId));
+      if (closed.length > 0) {
+        restoreMatcher = createRestoreMatcher(closed);
+        restoreMatchUntil = Date.now() + RESTORE_MATCH_MS;
+      }
+    }
+    const restoreLinks = [];
+
     // Clear and rebuild to ensure we never have stale memory state
     tabTree.clear();
 
@@ -93,12 +114,16 @@ async function initializeTree() {
       const tab = tabs[i];
       let parentId = null;
       let title = tab.title;
+      let restored;
 
       // Try to recover state from storage
       if (storedTree[tab.id]) {
         // We persist valid parentId from storage to preserve structure
         // But we must validity check it later (or let the 2nd pass handle it)
         parentId = storedTree[tab.id].parentId;
+      } else if ((restored = matchRestoredTab(tab))) {
+        // Linked after pass 2, once every node exists.
+        restoreLinks.push(...restored);
       } else {
         // Fallback for new/unknown tabs active during startup
         // Optimization: Use sorted order to pass potential previous sibling
@@ -138,6 +163,8 @@ async function initializeTree() {
         node.level = 0;
       }
     });
+    restoreLinks.forEach(({ tabId, parentId }) => linkTreeEdge(tabId, parentId));
+    if (restoreLinks.length > 0) saveTree();
 
     // Final cleanup: Ensure no stale entries made it through
     await cleanupStaleTabsFromTree();
@@ -254,11 +281,25 @@ function determineParentId(tab, currentTree, prevNodeOverride = null) {
   return null;
 }
 
+// Parent links from the saved tree for a tab Chrome restored after a restart, or null.
+// Tabs opened from a link aren't restored ones and keep the parent they were opened from.
+// Until the time limit, a tab seen again (init and its queued onCreated) gets its links
+// again: onTabCreated rebuilds the node, children included.
+function matchRestoredTab(tab) {
+  if (!restoreMatcher) return null;
+  if (Date.now() > restoreMatchUntil) {
+    restoreMatcher = null;
+    return null;
+  }
+  if (tab.pinned || tab.openerTabId) return null;
+  return restoreMatcher.match(tab);
+}
+
 async function handleBufferedEvent(event) {
   // Dispatch buffered events to appropriate handler functions
   switch (event.type) {
     case 'created': onTabCreated(event.data); break;
-    case 'removed': onTabRemoved(event.data); break;
+    case 'removed': onTabRemoved(event.data.tabId, event.data.isWindowClosing); break;
     case 'updated': onTabUpdated(event.data.tabId, event.data.changeInfo, event.data.tab); break;
     case 'activated': onTabActivated(event.data); break;
     case 'attached': onTabAttached(event.data.tabId, event.data.attachInfo); break;
@@ -745,9 +786,9 @@ chrome.tabs.onCreated.addListener(tab => {
   onTabCreated(tab);
 });
 
-chrome.tabs.onRemoved.addListener(tabId => {
-  if (isInitializing) { eventQueue.push({ type: 'removed', data: tabId }); return; }
-  onTabRemoved(tabId);
+chrome.tabs.onRemoved.addListener((tabId, { isWindowClosing }) => {
+  if (isInitializing) { eventQueue.push({ type: 'removed', data: { tabId, isWindowClosing } }); return; }
+  onTabRemoved(tabId, isWindowClosing);
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
@@ -880,6 +921,9 @@ async function onTabCreated(tab) {
     }
   }
 
+  const restoreLinks = matchRestoredTab(tab);
+  if (restoreLinks) restoreLinks.forEach(({ tabId, parentId }) => linkTreeEdge(tabId, parentId));
+
   log('Final state - parentId:', currentNode.parentId, '| groupId:', currentNode.groupId);
   log('=== END TAB CREATED DEBUG ===');
 
@@ -888,7 +932,7 @@ async function onTabCreated(tab) {
   notifySidepanel('TAB_CREATED', { tab });
 }
 
-function onTabRemoved(tabId) {
+function onTabRemoved(tabId, isWindowClosing = false) {
   const node = tabTree.get(tabId);
   const affectedGroupId = node ? node.groupId : -1;
   if (node) {
@@ -910,7 +954,10 @@ function onTabRemoved(tabId) {
       }
     });
     tabTree.delete(tabId);
-    saveTree();
+    // Not saved when the whole window closes: quitting Chrome closes every window, and the
+    // saved tree is what the restored tabs are matched against after a restart. The next
+    // change saves anyway.
+    if (!isWindowClosing) saveTree();
   }
   // Keep the group's mirror current after a member tab closes (but the group itself
   // may still exist). If the whole group is closing, onRemoved handles the capture.
