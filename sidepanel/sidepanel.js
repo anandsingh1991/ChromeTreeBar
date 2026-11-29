@@ -1982,6 +1982,12 @@ document.getElementById('settings-panel-position').addEventListener('click', () 
   closeSettingsMenu();
 });
 
+// Chrome's setting decides which tabs come back after a restart; the tree follows them.
+document.getElementById('settings-on-startup').addEventListener('click', () => {
+  chrome.tabs.create({ url: 'chrome://settings/onStartup' });
+  closeSettingsMenu();
+});
+
 // Request feature / Report bug menu item click handler
 document.getElementById('settings-report-bug').addEventListener('click', () => {
   chrome.tabs.create({ 
