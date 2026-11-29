@@ -884,6 +884,13 @@ span.bookmark-node.fancytree-folder .bookmark-title-text {
   pointer-events: none !important;
 }
 
+/* Fancytree's drop arrow. The target row's highlight below shows the drop instead, and the
+   arrow's image (skin-win8/icons.gif) is no longer shipped. !important beats the inline
+   display that Fancytree sets when it shows the marker. */
+#fancytree-drop-marker {
+  display: none !important;
+}
+
 /* Drop Target: Over (Nesting) */
 /* Using manual JS class 'forced-drop-over' for 100% reliability */
 .fancytree-container .fancytree-node.forced-drop-over .fancytree-title {
