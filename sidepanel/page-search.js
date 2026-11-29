@@ -19,9 +19,9 @@ async function send(action, extra) {
   chrome.runtime.sendMessage({ type: 'PAGE_SEARCH', action, windowId: await windowId, ...extra }).catch(() => {});
 }
 
-let closed = false;
-function close(restoreFocus) {
-  closed = true;
+let boxClosed = false;
+function closeBox(restoreFocus) {
+  boxClosed = true;
   if (inPopup) window.close();
   else parent.postMessage({ chromeTreeBarPageSearch: 'close', restoreFocus }, '*');
 }
@@ -34,9 +34,10 @@ input.addEventListener('keydown', (e) => {
     e.preventDefault();
     send('move', { delta: e.key === 'ArrowDown' ? 1 : -1 });
   } else if (e.key === 'Enter') {
-    send('open').then(() => close(true));
+    // Empty is the same as Esc: it mustn't open a result of a query typed earlier in the panel.
+    send(input.value.trim() ? 'open' : 'cancel').then(() => closeBox(true));
   } else if (e.key === 'Escape') {
-    send('cancel').then(() => close(true));
+    send('cancel').then(() => closeBox(true));
   }
 });
 
@@ -50,6 +51,6 @@ window.addEventListener('focus', () => {
 
 // Clicking the page or the panel closes the box but leaves the panel's results showing.
 window.addEventListener('blur', () => {
-  if (closed) return;
-  send('close').then(() => close(false));
+  if (boxClosed) return;
+  send('close').then(() => closeBox(false));
 });
