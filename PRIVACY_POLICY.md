@@ -1,6 +1,7 @@
 # Privacy Policy for ChromeTreeBar
 
-**Effective Date:** February 21, 2026
+**Effective Date:** February 21, 2026  
+**Last Updated:** November 29, 2026
 
 Thank you for using ChromeTreeBar. This Privacy Policy outlines how your data is handled when you use the ChromeTreeBar browser extension.
 
@@ -20,7 +21,8 @@ The extension requests the following permissions for specific, functional purpos
 - **`bookmarks`**: Required to display and allow you to interact with your bookmarks directly from the side panel.
 - **`sidePanel`**: Required to render the extension's user interface alongside your web content.
 - **`storage`**: Required to save your customized tree structure locally so it persists between browser sessions.
-- **`favicon` & `<all_urls>` (Host Permissions)**: Required to fetch and display the correct favicons (website icons) for your open tabs and bookmarks to make the tree visually recognizable.
+- **`favicon`**: Required to fetch and display the correct favicons (website icons) for your open tabs and bookmarks to make the tree visually recognizable.
+- **`activeTab` & `scripting`**: Used only when you press the "Search tabs" shortcut (Alt+S) and the side panel can't take keyboard focus. They let the extension place its search box on the current tab, in a frame the page can't read. No page content is read or changed.
 
 ## 4. Changes to This Policy
 If there are any material changes to how ChromeTreeBar handles your data, this Privacy Policy will be updated accordingly. Because the extension operates entirely locally without user accounts, we recommend reviewing this policy periodically on the Chrome Web Store listing.
