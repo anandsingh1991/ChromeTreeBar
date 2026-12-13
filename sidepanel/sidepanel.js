@@ -204,6 +204,8 @@ async function renderPinnedStrip() {
     ? allPinned.filter(t => matchesQuery(query, t.title, t.url))
     : allPinned;
 
+  // A rebuild mid-drag would drop the pill being dragged; the drag redraws the strip when it ends.
+  if (pillDrag?.moving) return;
   hidePinTooltip();
   strip.innerHTML = '';
   if (pinned.length === 0) {
@@ -273,6 +275,107 @@ function hidePinTooltip() {
   pinTooltip.classList.remove('show');
 }
 
+// Dragging a pill reorders pinned tabs as in Chrome's tab strip: the pill follows the pointer,
+// the others slide aside, and the drop moves the tab (the background then moves its copies in
+// other windows).
+let pillDrag = null;
+let pillDragJustEnded = false;
+
+function movePillDrag(e) {
+  if (!pillDrag) return;
+  const { pill } = pillDrag;
+  // The strip was redrawn between the press and the first move.
+  if (!pill.isConnected) {
+    pillDrag = null;
+    return;
+  }
+  if (!pillDrag.moving) {
+    if (Math.hypot(e.clientX - pillDrag.startX, e.clientY - pillDrag.startY) < 5) return;
+    pillDrag.moving = true;
+    hidePinTooltip();
+    pill.classList.add('dragging');
+    pill.parentNode.classList.add('reordering');
+  }
+  const strip = pill.parentNode;
+  // The pill swaps places when its centre crosses another pill, so the pointer can wander off
+  // the row as it can in Chrome's tab strip.
+  const [x, y] = placeDraggedPill(e);
+  const over = pillSlotAt(strip, x, y);
+  if (over) {
+    const pills = [...strip.children];
+    const after = pills.indexOf(over) > pills.indexOf(pill);
+    slidePills(strip, () => (after ? over.after(pill) : over.before(pill)));
+    placeDraggedPill(e);
+  }
+}
+
+// Puts the dragged pill under the pointer, kept within the pills' own area (the strip scrolls,
+// so anything outside it is cut off), and returns its centre. offsetLeft/offsetTop ignore
+// transforms, so the pills sliding aside don't skew this.
+function placeDraggedPill(e) {
+  const { pill, grabX, grabY } = pillDrag;
+  pill.style.transform = 'none';
+  const slot = pill.getBoundingClientRect();
+  const pills = [...pill.parentNode.children];
+  const range = (key) => [Math.min(...pills.map(p => p[key])) - pill[key], Math.max(...pills.map(p => p[key])) - pill[key]];
+  const [dxMin, dxMax] = range('offsetLeft');
+  const [dyMin, dyMax] = range('offsetTop');
+  const dx = Math.max(dxMin, Math.min(e.clientX - grabX - slot.left, dxMax));
+  const dy = Math.max(dyMin, Math.min(e.clientY - grabY - slot.top, dyMax));
+  pill.style.transform = `translate(${dx}px, ${dy}px)`;
+  return [slot.left + dx + slot.width / 2, slot.top + dy + slot.height / 2];
+}
+
+// The pill whose place in the layout holds the point, other than the dragged one. Layout, not
+// what's drawn: a pill still sliding away would otherwise be found again and swapped straight
+// back. The strip is the pills' offsetParent.
+function pillSlotAt(strip, x, y) {
+  const box = strip.getBoundingClientRect();
+  return [...strip.children].find(p => {
+    if (p === pillDrag.pill) return false;
+    const left = box.left + p.offsetLeft - strip.scrollLeft;
+    const top = box.top + p.offsetTop - strip.scrollTop;
+    return x >= left && x < left + p.offsetWidth && y >= top && y < top + p.offsetHeight;
+  });
+}
+
+// Moves pills in the DOM, then animates each one from where it was (FLIP).
+function slidePills(strip, change) {
+  const pills = [...strip.children];
+  const before = new Map(pills.map(p => [p, p.getBoundingClientRect()]));
+  change();
+  pills.forEach(p => {
+    if (p === pillDrag.pill) return;
+    const was = before.get(p);
+    const now = p.getBoundingClientRect();
+    if (was.left === now.left && was.top === now.top) return;
+    p.animate(
+      [{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: 'none' }],
+      { duration: 150, easing: 'ease-out' }
+    );
+  });
+}
+
+function endPillDrag(drop) {
+  if (!pillDrag) return;
+  const { pill, from, moving } = pillDrag;
+  pillDrag = null;
+  if (!moving) return;
+  // The click that follows a drop mustn't switch to the pill's tab.
+  pillDragJustEnded = true;
+  setTimeout(() => { pillDragJustEnded = false; });
+  pill.classList.remove('dragging');
+  pill.parentNode.classList.remove('reordering');
+  pill.style.transform = '';
+  // Pinned tabs come first in a window, so a pill's place in the full strip is its tab's index.
+  const to = [...pill.parentNode.children].indexOf(pill);
+  const moved = drop && to !== from
+    ? chrome.tabs.move($(pill).data('tabId'), { index: to }).catch(() => {})
+    : Promise.resolve();
+  // Redrawn after the move, or it would flash the old order; also restores a cancelled drag.
+  moved.then(renderPinnedStrip);
+}
+
 // Shared by the tree filter and the pinned strip so the two can't disagree on a match.
 function matchesQuery(query, title, url) {
   const needle = query.toLowerCase();
@@ -327,6 +430,7 @@ $(document).ready(async () => {
   takePendingSearch();
 
   $('#pinned-strip').on('click', '.pinned-pill', function () {
+    if (pillDragJustEnded) return;
     chrome.runtime.sendMessage({ type: 'ACTIVATE_TAB', tabId: $(this).data('tabId') });
   });
 
@@ -336,12 +440,26 @@ $(document).ready(async () => {
   });
 
   $('#pinned-strip').on('mouseenter', '.pinned-pill', function () {
+    if (pillDrag?.moving) return;
     clearTimeout(pinTooltipTimer);
     pinTooltipTimer = setTimeout(() => showPinTooltip(this), 2000);
   });
 
   $('#pinned-strip').on('mouseleave', '.pinned-pill', hidePinTooltip);
   $('#pinned-strip').on('mousedown scroll', hidePinTooltip);
+
+  // A filtered strip leaves out pinned tabs, so a pill's place there isn't its tab's index.
+  $('#pinned-strip').on('pointerdown', '.pinned-pill', function (e) {
+    if (e.button !== 0 || $('#search-input').val().trim()) return;
+    const r = this.getBoundingClientRect();
+    pillDrag = {
+      pill: this, startX: e.clientX, startY: e.clientY, grabX: e.clientX - r.left, grabY: e.clientY - r.top,
+      from: [...this.parentNode.children].indexOf(this), moving: false,
+    };
+  });
+  document.addEventListener('pointermove', movePillDrag);
+  document.addEventListener('pointerup', () => endPillDrag(true));
+  document.addEventListener('pointercancel', () => endPillDrag(false));
 
   // Search Logic
   $('#search-input').on('input', function (e) {

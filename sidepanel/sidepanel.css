@@ -429,6 +429,34 @@ body {
   border: 2px solid color-mix(in srgb, var(--pin-tint) 60%, transparent);
 }
 
+/* Reordering by drag. The dragged pill rides above the rest with the menus' shadow, lets the
+   pointer through to the pill beneath it, and gets an opaque fill: tints and the plain pill
+   are see-through. Without user-select the drag also selects the favicons it passes, and
+   without user-drag a favicon starts Chrome's own image drag. */
+#pinned-strip {
+  user-select: none;
+}
+
+.pinned-pill img {
+  -webkit-user-drag: none;
+}
+
+#pinned-strip.reordering .pinned-pill {
+  cursor: grabbing;
+}
+
+#pinned-strip .pinned-pill.dragging {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  box-shadow: 0 2px 6px 2px rgba(0, 0, 0, 0.15), 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+}
+
+#pinned-strip .pinned-pill.dragging:not(.active-pin),
+#pinned-strip .pinned-pill.has-tint.dragging {
+  background-color: var(--sys-color-background);
+}
+
 /* .glyph-dark / .glyph-light mark black-or-white logos on a transparent background (set by
    analyzeIcon), in the tree and the strip. Invert one only when it matches the panel's shade. */
 body.theme-dark .glyph-dark,

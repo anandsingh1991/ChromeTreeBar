@@ -722,6 +722,34 @@ async function reconcilePins() {
   await savePins();
 }
 
+// Every window has every pin, so they share one order: when a pin is dragged to a new place (in
+// Chrome's tab strip or the panel's), the saved order becomes that window's order and the other
+// windows' pins are moved into it, left to right. Each of those moves puts a pin where the saved
+// order already has it, so when it comes back through onMoved it is skipped: no loop.
+async function syncPinOrder(tabId, windowId, toIndex) {
+  await pinsReady;
+  if (!pinsEnabled) return;
+  const copy = pinCopies.get(tabId);
+  if (!copy || persistentPins[toIndex]?.id === copy.pinId) return;
+
+  const order = (await chrome.tabs.query({ windowId, pinned: true }))
+    .map(t => pinCopies.get(t.id)?.pinId).filter(Boolean);
+  const rank = new Map(order.map((id, i) => [id, i]));
+  // Pins with no copy in this window keep their place after the ones that have one.
+  const key = (pin, i) => (rank.has(pin.id) ? rank.get(pin.id) : order.length + i);
+  persistentPins = persistentPins.map((pin, i) => [pin, key(pin, i)]).sort((a, b) => a[1] - b[1]).map(([pin]) => pin);
+  savePins();
+
+  const otherWindows = new Set([...pinCopies.values()].map(c => c.windowId).filter(id => id !== windowId));
+  for (const otherWindow of otherWindows) {
+    for (const [index, pin] of persistentPins.entries()) {
+      const copyId = [...pinCopies].find(([, c]) => c.pinId === pin.id && c.windowId === otherWindow)?.[0];
+      const tab = copyId == null ? null : await chrome.tabs.get(copyId).catch(() => null);
+      if (tab && tab.pinned && tab.index !== index) await chrome.tabs.move(copyId, { index }).catch(() => {});
+    }
+  }
+}
+
 async function resetPinnedTab(tabId) {
   await pinsReady;
   const pin = persistentPins.find(p => p.id === pinCopies.get(tabId)?.pinId);
@@ -818,8 +846,9 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   onTabReplaced(addedTabId, removedTabId);
 });
 
-chrome.tabs.onMoved.addListener(() => {
+chrome.tabs.onMoved.addListener((tabId, { windowId, toIndex }) => {
   notifySidepanel('TAB_MOVED', {});
+  syncPinOrder(tabId, windowId, toIndex);
 });
 
 // --- Group Listeners ---
