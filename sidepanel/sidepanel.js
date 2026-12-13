@@ -324,6 +324,7 @@ $(document).ready(async () => {
   initTree();
   renderPinnedStrip();
   focusSearch();
+  takePendingSearch();
 
   $('#pinned-strip').on('click', '.pinned-pill', function () {
     chrome.runtime.sendMessage({ type: 'ACTIVATE_TAB', tabId: $(this).data('tabId') });
@@ -868,6 +869,7 @@ function handleBackgroundMessage(message) {
     // Every window's panel gets the broadcast; only the one the shortcut was pressed in reacts.
     chrome.windows.getCurrent().then(win => {
       if (win.id !== message.windowId) return;
+      chrome.storage.session.remove('pendingSearch');
       focusSearch();
       // Chrome never gives keyboard focus to an already-open panel, so search from the page.
       if (!document.hasFocus()) showPageSearch(message.tabId);
@@ -882,6 +884,25 @@ function focusSearch() {
   const input = document.getElementById('search-input');
   input.focus();
   input.select();
+}
+
+// When Alt+S opened this panel. Chrome usually gives a newly opened panel the keyboard, but
+// not on every install (a user on the same Chrome 158 build didn't get it), so if focus hasn't
+// arrived shortly after load, search from the page as an already-open panel does.
+async function takePendingSearch() {
+  const [{ pendingSearch }, win] = await Promise.all([
+    chrome.storage.session.get('pendingSearch'), chrome.windows.getCurrent(),
+  ]);
+  if (!pendingSearch || pendingSearch.windowId !== win.id) return;
+  chrome.storage.session.remove('pendingSearch');
+  if (Date.now() - pendingSearch.at > 5000) return;
+  if (!document.hasFocus()) {
+    await new Promise(resolve => {
+      window.addEventListener('focus', resolve, { once: true });
+      setTimeout(resolve, 400);
+    });
+  }
+  if (!document.hasFocus()) showPageSearch(pendingSearch.tabId);
 }
 
 // Pages Chrome keeps extensions out of (chrome://, the New Tab page, the Web Store) reject the
