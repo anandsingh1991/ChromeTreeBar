@@ -87,7 +87,9 @@ body.theme-light {
 
 /* Light theme customizations - Override dark mode media query */
 body.theme-light .fancytree-container .fancytree-node:hover span.fancytree-title,
-body.theme-light .fancytree-container .fancytree-node.search-target span.fancytree-title {
+body.theme-light .fancytree-container .fancytree-node.search-target span.fancytree-title,
+body.theme-light .saved-group-item:hover .row-pill,
+body.theme-light .closed-item:is(:hover, :focus-visible) .row-pill {
   background: var(--sys-color-surface-hover) !important;
 }
 
@@ -155,7 +157,9 @@ body.theme-dark {
 
 /* Dark theme customizations - Applied when body.theme-dark */
 body.theme-dark .fancytree-container .fancytree-node:hover span.fancytree-title,
-body.theme-dark .fancytree-container .fancytree-node.search-target span.fancytree-title {
+body.theme-dark .fancytree-container .fancytree-node.search-target span.fancytree-title,
+body.theme-dark .saved-group-item:hover .row-pill,
+body.theme-dark .closed-item:is(:hover, :focus-visible) .row-pill {
   background: rgba(255, 255, 255, 0.08) !important;
 }
 
@@ -239,7 +243,9 @@ body.theme-auto {
   
   /* Lighter hover background for better contrast in dark mode */
   body.theme-auto .fancytree-container .fancytree-node:hover span.fancytree-title,
-  body.theme-auto .fancytree-container .fancytree-node.search-target span.fancytree-title {
+  body.theme-auto .fancytree-container .fancytree-node.search-target span.fancytree-title,
+  body.theme-auto .saved-group-item:hover .row-pill,
+  body.theme-auto .closed-item:is(:hover, :focus-visible) .row-pill {
     background: rgba(255, 255, 255, 0.08) !important;
   }
   
@@ -633,9 +639,12 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
   vertical-align: middle !important;
 }
 
-/* Hover State; .search-target is the search result ↑/↓ highlight and Enter opens. */
+/* Hover State; .search-target is the search result ↑/↓ highlight and Enter opens. The Tab
+   groups and Recently closed lists use the same highlight (.row-pill). */
 .fancytree-container .fancytree-node:hover span.fancytree-title,
-.fancytree-container .fancytree-node.search-target span.fancytree-title {
+.fancytree-container .fancytree-node.search-target span.fancytree-title,
+.saved-group-item:hover .row-pill,
+.closed-item:is(:hover, :focus-visible) .row-pill {
   background: var(--sys-color-surface-hover);
 }
 
@@ -1283,52 +1292,72 @@ span.bookmark-node.fancytree-folder .bookmark-title-text {
 #action-bar {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
   /* Reserve space on the right so the absolutely-positioned settings gear
-     never overlaps the centered action buttons. */
-  padding: 8px 52px 8px 12px;
+     never overlaps the action buttons. */
+  padding: 5px 52px 5px 12px;
   background: var(--sys-color-background);
   border-top: 1px solid var(--sys-color-outline-variant);
   flex-shrink: 0;
   position: relative;
 }
 
-.action-btn {
-  display: inline-flex;
+/* Each action is a circle with its name under it. Only the circle is a button; the name is a
+   label that brightens with it. Four equal slots share the bar's width. */
+.bar-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 46px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  justify-content: center;
+  gap: 3px;
+}
+
+.slot-btn {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  padding: 0;
   border: none;
-  border-radius: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
   background: var(--sys-color-surface);
-  color: var(--sys-color-on-surface);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.action-btn .material-icons {
-  font-size: 18px;
-}
-
-.action-btn:hover {
-  background: var(--sys-color-surface-hover);
-}
-
-.action-btn:active {
-  background: var(--sys-color-outline-variant);
-}
-
-.action-btn .material-icons {
-  font-size: 18px;
   color: var(--sys-color-on-surface-variant);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
 }
 
-.action-btn:hover .material-icons {
+.slot-btn .material-icons {
+  font-size: 18px;
+}
+
+.slot-btn:hover,
+.slot-btn:focus-visible,
+.slot-btn.open {
+  background: var(--sys-color-surface-hover);
+  color: var(--sys-color-on-surface);
+}
+
+.slot-btn:active {
+  background: var(--sys-color-outline-variant);
+  transform: scale(0.94);
+}
+
+.slot-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--sys-color-on-surface-variant);
+  transition: color 0.12s ease;
+}
+
+.bar-slot:has(.slot-btn:is(:hover, :focus-visible, .open)) .slot-label {
   color: var(--sys-color-on-surface);
 }
 
@@ -1655,18 +1684,29 @@ span.bookmark-node.fancytree-folder .bookmark-title-text {
   min-height: 0;
 }
 
-.saved-group-item {
+/* Rows in the Tab groups and Recently closed lists, highlighted like tree rows: a rounded pill
+   around the content (hover colours with the tree's, above). */
+.row-pill {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1;
+  min-width: 0;
   min-height: var(--row-height);
-  padding: 2px 12px;
-  cursor: pointer;
-  transition: background-color 0.1s ease;
+  padding: 0 8px;
+  margin: 1px 0;
+  border-radius: var(--sys-shape-corner);
+  transition: background-color 0.15s ease;
 }
 
-.saved-group-item:hover {
-  background: var(--sys-color-surface-hover);
+.saved-group-item {
+  display: flex;
+  padding: 0 4px;
+  cursor: pointer;
+}
+
+.saved-group-item .row-pill {
+  padding: 2px 8px;
 }
 
 .saved-group-dot {
@@ -1730,4 +1770,65 @@ span.bookmark-node.fancytree-folder .bookmark-title-text {
 .saved-groups-empty .material-icons {
   font-size: 20px;
   opacity: 0.6;
+}
+
+/* Recently closed: one row per closed tab or branch, laid out like tree rows: 8px in plus 16px
+   a level, the tree's expander (a dot for a tab, a chevron for a branch) and its hover pill. */
+.closed-item {
+  display: flex;
+  align-items: center;
+  padding: 0 4px 0 calc(8px + var(--depth, 0) * 16px);
+  cursor: pointer;
+  outline: none;
+}
+
+.closed-item .tab-favicon,
+.closed-item .tab-letter-icon {
+  margin-right: 0;
+}
+
+/* Sizes and dimming copied from .fancytree-expander and its ::before. */
+.closed-exp {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-right: 2px;
+  padding: 0;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+}
+
+.closed-exp .material-icons {
+  font-size: 18px;
+  opacity: 0.7;
+}
+
+.closed-exp.leaf .material-icons {
+  font-size: 6px;
+  opacity: 0.3;
+}
+
+button.closed-exp {
+  cursor: pointer;
+}
+
+.closed-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--sys-color-on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.closed-count {
+  flex: none;
+  font-size: 12px;
+  color: var(--sys-color-on-surface-variant);
 }

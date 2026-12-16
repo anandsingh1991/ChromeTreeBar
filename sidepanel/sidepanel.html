@@ -19,20 +19,24 @@
   <div id="pinned-strip" style="display: none;"></div>
   <div id="tree"></div>
 
-  <!-- Bottom Action Bar -->
+  <!-- Bottom Action Bar: only the circles are buttons; the names under them are labels. -->
   <div id="action-bar">
-    <button id="btn-new-tab" class="action-btn">
-      <span class="material-icons">add</span>
-      <span>New tab</span>
-    </button>
-    <button id="btn-auto-organize" class="action-btn">
-      <span class="material-icons">auto_awesome</span>
-      <span>Organize</span>
-    </button>
-    <button id="btn-saved-groups" class="action-btn">
-      <span class="material-icons">grid_view</span>
-      <span>Groups</span>
-    </button>
+    <div class="bar-slot">
+      <button id="btn-new-tab" class="slot-btn" aria-label="New tab"><span class="material-icons">add</span></button>
+      <span class="slot-label" aria-hidden="true">New tab</span>
+    </div>
+    <div class="bar-slot">
+      <button id="btn-auto-organize" class="slot-btn" aria-label="Organize"><span class="material-icons">auto_awesome</span></button>
+      <span class="slot-label" aria-hidden="true">Organize</span>
+    </div>
+    <div class="bar-slot">
+      <button id="btn-saved-groups" class="slot-btn" aria-label="Saved groups"><span class="material-icons">grid_view</span></button>
+      <span class="slot-label" aria-hidden="true">Groups</span>
+    </div>
+    <div class="bar-slot">
+      <button id="btn-recently-closed" class="slot-btn" aria-label="Recently closed"><span class="material-icons">history</span></button>
+      <span class="slot-label" aria-hidden="true">Closed</span>
+    </div>
     <button id="btn-settings" class="settings-btn">
       <span class="material-icons">settings</span>
     </button>
@@ -88,6 +92,15 @@
       <span class="material-icons">info</span>
       <span>About ChromeTreeBar</span>
     </div>
+  </div>
+
+  <!-- Recently Closed Dialog: shares the Tab groups dialog's look -->
+  <div id="recently-closed-dialog" class="saved-groups-dialog" style="display: none;">
+    <div class="saved-groups-header">
+      <span class="material-icons">history</span>
+      <span>Recently closed</span>
+    </div>
+    <div id="recently-closed-list" class="saved-groups-list"></div>
   </div>
 
   <!-- Saved Groups Dialog -->

@@ -6,6 +6,8 @@ import {
   untitledGroupLabel,
   matchPinnedTabs,
   createRestoreMatcher,
+  buildClosedEntries,
+  takeFromClosed,
 } from './lib/tree-logic.mjs';
 
 // Set to true to enable verbose per-event logging during development.
@@ -519,6 +521,126 @@ function linkTreeEdge(tabId, parentId) {
   }
 }
 
+// --- Recently closed ---
+// Kept by the extension itself: Chrome's own list (chrome.sessions) would add a "Read your
+// browsing history" install warning. One entry per closed tree, see buildClosedEntries.
+
+const RECENTLY_CLOSED_LIMIT = 25;
+// Removals this close together came from one action (closing a branch, several tabs, a window).
+const CLOSED_BATCH_MS = 300;
+const NOT_WORTH_REOPENING = new Set(['', 'about:blank', 'chrome://newtab/', 'chrome://new-tab-page/']);
+let closedBatch = [];
+let closedBatchTimer = null;
+let closedChain = Promise.resolve();
+function closedWrite(fn) {
+  const run = closedChain.then(fn, fn);
+  closedChain = run.catch(() => {});
+  return run;
+}
+// Tab ids are reused after a browser restart, so an entry only trusts its old ids (to find the
+// parent to reopen under) within the browser session it was closed in.
+const closedSession = chrome.storage.session.get('closedSession').then(async ({ closedSession: id }) => {
+  if (id) return id;
+  const fresh = crypto.randomUUID();
+  await chrome.storage.session.set({ closedSession: fresh });
+  return fresh;
+});
+
+// Called before onTabRemoved unlinks the node, while its parent and children are still known.
+function recordClosedTab(node) {
+  if (node.pinned || NOT_WORTH_REOPENING.has(node.url || '')) return;
+  // The group a tab left a moment ago is the one it closed in.
+  const leftGroupId = node.leftGroup && Date.now() - node.leftGroup.at < 1000 ? node.leftGroup.id : -1;
+  closedBatch.push({
+    tabId: node.tabId, parentId: node.parentId ?? null, childrenIds: [...node.children],
+    groupId: node.groupId > -1 ? node.groupId : leftGroupId,
+    title: node.title, url: node.url, favIconUrl: node.favIconUrl,
+  });
+  clearTimeout(closedBatchTimer);
+  closedBatchTimer = setTimeout(flushClosedBatch, CLOSED_BATCH_MS);
+}
+
+async function flushClosedBatch() {
+  const batch = closedBatch;
+  closedBatch = [];
+  // No window left means Chrome is quitting (or the last window closed): those tabs are
+  // what a restart brings back, not something to reopen.
+  if ((await chrome.windows.getAll({ windowTypes: ['normal'] })).length === 0) return;
+  // A tab whose group is gone closed with its group, and Saved groups already keeps that.
+  const goneGroups = new Set();
+  for (const groupId of new Set(batch.map(r => r.groupId).filter(id => id > -1))) {
+    if (!(await chrome.tabGroups.get(groupId).catch(() => null))) goneGroups.add(groupId);
+  }
+  const records = batch.filter(r => !goneGroups.has(r.groupId));
+  if (records.length === 0) return;
+  const session = await closedSession;
+  const entries = buildClosedEntries(records).map(e => ({ ...e, id: crypto.randomUUID(), session }));
+  await closedWrite(async () => {
+    const { recentlyClosed = [] } = await chrome.storage.local.get('recentlyClosed');
+    await chrome.storage.local.set({ recentlyClosed: [...entries, ...recentlyClosed].slice(0, RECENTLY_CLOSED_LIMIT) });
+  });
+  notifySidepanel('RECENTLY_CLOSED_UPDATED', {});
+}
+
+// The tab now standing in for an old tab id: the one it was reopened as, or itself if it is
+// still open in the session it was recorded in.
+async function liveTabFor(oldTabId, session) {
+  if (oldTabId == null) return null;
+  const { reopenedTabIds = {} } = await chrome.storage.session.get('reopenedTabIds');
+  const ids = [reopenedTabIds[`${session}:${oldTabId}`]];
+  if (session === await closedSession) ids.push(oldTabId);
+  for (const id of ids) {
+    const tab = id == null ? null : await chrome.tabs.get(id).catch(() => null);
+    if (tab) return tab;
+  }
+  return null;
+}
+
+// Opens a closed tab and everything under it, nested as it was. The onCreated event of a
+// created tab doesn't carry its opener, so each tab is linked to its parent here, once its node
+// is in the tree; onTabCreated keeps a parent that is already set.
+async function openClosedTree(root, windowId, openerTabId, session) {
+  const opened = {};
+  const open = async (node, parentId, active) => {
+    const tab = await chrome.tabs.create({ windowId, url: node.url, active, ...(parentId != null && { openerTabId: parentId }) });
+    opened[`${session}:${node.tabId}`] = tab.id;
+    if (parentId != null) {
+      for (let i = 0; i < 40 && !tabTree.has(tab.id); i++) await new Promise(resolve => setTimeout(resolve, 25));
+      linkTreeEdge(tab.id, parentId);
+    }
+    for (const child of node.children) await open(child, tab.id, false);
+  };
+  await open(root, openerTabId, true);
+  const { reopenedTabIds = {} } = await chrome.storage.session.get('reopenedTabIds');
+  await chrome.storage.session.set({ reopenedTabIds: { ...reopenedTabIds, ...opened } });
+  saveTree();
+  notifySidepanel('TAB_MOVED', {});
+}
+
+// Reopens one entry, or one tab of a branch (path), in the panel's window: back under the
+// parent it was closed from when that tab is open there, otherwise at the top level.
+async function reopenClosed(entryId, path, windowId) {
+  let taken = null;
+  let parentTabId = null;
+  let session = null;
+  await closedWrite(async () => {
+    const { recentlyClosed = [] } = await chrome.storage.local.get('recentlyClosed');
+    const result = takeFromClosed(recentlyClosed, entryId, path);
+    if (!result) return;
+    session = recentlyClosed.find(e => e.id === entryId).session;
+    ({ taken, parentTabId } = result);
+    await chrome.storage.local.set({ recentlyClosed: result.entries });
+  });
+  if (!taken) return;
+  const parent = await liveTabFor(parentTabId, session);
+  const opener = parent && parent.windowId === windowId && !parent.pinned ? parent.id : null;
+  try {
+    await openClosedTree(taken, windowId, opener, session);
+  } finally {
+    notifySidepanel('RECENTLY_CLOSED_UPDATED', {});
+  }
+}
+
 // --- Persistent Pins ---
 // Every normal window carries a copy of every pin. A pin keeps the URL it was pinned at:
 // closing a copy reopens it there, a browser restart sends every copy back to it, and
@@ -934,6 +1056,8 @@ async function onTabCreated(tab) {
   // STEP 3: CRITICAL - Check if groupId changed while we were doing async operations
   // If onTabUpdated fired with a groupId change, respect that and clear parent
   const currentNode = tabTree.get(tab.id);
+  // A parent set while this awaited (a reopened closed branch) is known, not guessed.
+  if (currentNode.parentId != null) parentId = currentNode.parentId;
   if (currentNode.groupId > -1) {
     log(`🎯 Tab ${tab.id} is in group ${currentNode.groupId}, clearing parentId`);
     parentId = null; // Groups take precedence over nesting
@@ -967,6 +1091,7 @@ function onTabRemoved(tabId, isWindowClosing = false) {
   const node = tabTree.get(tabId);
   const affectedGroupId = node ? node.groupId : -1;
   if (node) {
+    recordClosedTab(node);
     if (node.parentId) {
       const parent = tabTree.get(node.parentId);
       if (parent) {
@@ -1022,6 +1147,8 @@ function onTabUpdated(tabId, changeInfo, tab) {
       const oldGroupId = node.groupId;
       const newGroupId = changeInfo.groupId;
       node.groupId = newGroupId;
+      // Chrome also takes a tab out of its group just before closing it; see recordClosedTab.
+      if (newGroupId === -1 && oldGroupId > -1) node.leftGroup = { id: oldGroupId, at: Date.now() };
 
       // Keep nesting only while parent shares the same group; otherwise un-nest.
       if (newGroupId > -1) {
@@ -1173,6 +1300,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     } else if (message.type === 'GET_SAVED_GROUPS') {
       const { savedGroups = [] } = await chrome.storage.local.get('savedGroups');
       sendResponse({ savedGroups });
+    } else if (message.type === 'REOPEN_CLOSED') {
+      await reopenClosed(message.entryId, message.path || [], message.windowId);
+      sendResponse({ success: true });
     } else if (message.type === 'RESTORE_SAVED_GROUP') {
       await restoreSavedGroup(message.savedGroupId);
       sendResponse({ success: true });

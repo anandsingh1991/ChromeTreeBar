@@ -1,4 +1,4 @@
-import { untitledGroupLabel, compactBookmarkResults } from '../lib/tree-logic.mjs';
+import { untitledGroupLabel, compactBookmarkResults, countClosedTabs } from '../lib/tree-logic.mjs';
 
 let tree; // Fancytree instance, not the jQuery element — call its methods directly
 let lastClickedNode = null;
@@ -983,6 +983,8 @@ function handleBackgroundMessage(message) {
     if (savedGroupsDialog.classList.contains('show')) {
       renderSavedGroups();
     }
+  } else if (message.type === 'RECENTLY_CLOSED_UPDATED') {
+    if (closedDialog.classList.contains('show')) renderRecentlyClosed();
   } else if (message.type === 'FOCUS_SEARCH') {
     // Every window's panel gets the broadcast; only the one the shortcut was pressed in reacts.
     chrome.windows.getCurrent().then(win => {
@@ -1337,6 +1339,7 @@ function closeAllOverlays(except) {
   if (except !== 'context') closeContextMenu();
   if (except !== 'groupDialog') closeGroupDialog();
   if (except !== 'savedGroups') closeSavedGroupsDialog();
+  if (except !== 'closed') closeRecentlyClosedDialog();
   if (except !== 'settings') closeSettingsMenu();
 }
 
@@ -1872,42 +1875,53 @@ async function renderSavedGroups() {
     row.className = 'saved-group-item';
     row.dataset.id = group.id;
     row.innerHTML = `
-      <span class="saved-group-dot" style="background-color: ${color};"></span>
-      <div class="saved-group-info">
-        <span class="saved-group-name">${escapeHtml(name)}</span>
-        <span class="saved-group-meta">${tabCount} tab${tabCount !== 1 ? 's' : ''} · ${relativeTime(group.lastUsed)}</span>
-      </div>
-      <span class="material-icons saved-group-delete" title="Delete saved group">delete</span>
+      <span class="row-pill">
+        <span class="saved-group-dot" style="background-color: ${color};"></span>
+        <div class="saved-group-info">
+          <span class="saved-group-name">${escapeHtml(name)}</span>
+          <span class="saved-group-meta">${tabCount} tab${tabCount !== 1 ? 's' : ''} · ${relativeTime(group.lastUsed)}</span>
+        </div>
+        <span class="material-icons saved-group-delete" title="Delete saved group">delete</span>
+      </span>
     `;
     savedGroupsList.appendChild(row);
   });
 }
 
+// The Tab groups and Recently closed dialogs open upward from their button, as the settings
+// menu does from the gear, centered on the button but kept inside the panel.
+function showAboveButton(dialog, button) {
+  // Must be flex, not block: the dialog is a flex column so .saved-groups-list is
+  // height-bounded and scrolls. With block it grows past max-height and clips rows.
+  dialog.style.display = 'flex';
+  const btn = button.getBoundingClientRect();
+  const width = dialog.offsetWidth;
+  const centered = btn.left + btn.width / 2 - width / 2;
+  dialog.style.left = `${Math.max(8, Math.min(centered, window.innerWidth - width - 8))}px`;
+  // Above the bar, not the button: the buttons sit low in a bar that is taller than they are.
+  dialog.style.bottom = `${window.innerHeight - document.getElementById('action-bar').getBoundingClientRect().top + 8}px`;
+  button.classList.add('open');
+  setTimeout(() => dialog.classList.add('show'), 0);
+}
+
+function hideFromButton(dialog, button) {
+  dialog.classList.remove('show');
+  button.classList.remove('open');
+  setTimeout(() => {
+    if (!dialog.classList.contains('show')) {
+      dialog.style.display = 'none';
+    }
+  }, 150);
+}
+
 function openSavedGroupsDialog() {
   closeAllOverlays('savedGroups');
   renderSavedGroups();
-  // Must be flex, not block: the dialog is a flex column so .saved-groups-list is
-  // height-bounded and scrolls. With block it grows past max-height and clips rows.
-  savedGroupsDialog.style.display = 'flex';
-
-  // Opens upward from the Groups button, as the settings menu does from the gear,
-  // centered on the button but kept inside the panel.
-  const btn = savedGroupsBtn.getBoundingClientRect();
-  const width = savedGroupsDialog.offsetWidth;
-  const centered = btn.left + btn.width / 2 - width / 2;
-  savedGroupsDialog.style.left = `${Math.max(8, Math.min(centered, window.innerWidth - width - 8))}px`;
-  savedGroupsDialog.style.bottom = `${window.innerHeight - btn.top + 8}px`;
-
-  setTimeout(() => savedGroupsDialog.classList.add('show'), 0);
+  showAboveButton(savedGroupsDialog, savedGroupsBtn);
 }
 
 function closeSavedGroupsDialog() {
-  savedGroupsDialog.classList.remove('show');
-  setTimeout(() => {
-    if (!savedGroupsDialog.classList.contains('show')) {
-      savedGroupsDialog.style.display = 'none';
-    }
-  }, 150);
+  hideFromButton(savedGroupsDialog, savedGroupsBtn);
 }
 
 savedGroupsBtn.addEventListener('click', (e) => {
@@ -1946,6 +1960,121 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && savedGroupsDialog.classList.contains('show')) {
     closeSavedGroupsDialog();
+  }
+});
+
+// =====================================================
+// RECENTLY CLOSED DIALOG
+// =====================================================
+
+const closedDialog = document.getElementById('recently-closed-dialog');
+const closedList = document.getElementById('recently-closed-list');
+const closedBtn = document.getElementById('btn-recently-closed');
+// Open branches, by entry id and the tab id the node had when it closed (stable as rows go).
+const expandedClosed = new Set();
+
+async function renderRecentlyClosed() {
+  const { recentlyClosed = [] } = await chrome.storage.local.get('recentlyClosed');
+  closedList.innerHTML = '';
+  if (recentlyClosed.length === 0) {
+    closedList.innerHTML = `
+      <div class="saved-groups-empty">
+        <span class="material-icons">history</span>
+        <span>No recently closed tabs.<br>Tabs you close show up here.</span>
+      </div>`;
+    return;
+  }
+
+  // No times: the list is newest first, so they would only repeat the order.
+  const addRows = (entryId, node, path, depth) => {
+    const key = `${entryId}:${node.tabId}`;
+    const isBranch = node.children.length > 0;
+    const isOpen = isBranch && expandedClosed.has(key);
+    const row = document.createElement('div');
+    row.className = 'closed-item';
+    row.tabIndex = 0;
+    row.dataset.entry = entryId;
+    row.dataset.path = path.join('/');
+    row.dataset.key = key;
+    row.style.setProperty('--depth', depth);
+
+    // The tree's expander: a chevron that turns down when open, or a dot for a single tab.
+    const exp = document.createElement(isBranch ? 'button' : 'span');
+    exp.className = isBranch ? 'closed-exp' : 'closed-exp leaf';
+    exp.innerHTML = `<span class="material-icons">${isBranch ? (isOpen ? 'expand_more' : 'chevron_right') : 'fiber_manual_record'}</span>`;
+    if (isBranch) {
+      exp.setAttribute('aria-expanded', String(isOpen));
+      exp.setAttribute('aria-label', isOpen ? 'Hide the tabs under it' : 'Show the tabs under it');
+    }
+    row.appendChild(exp);
+
+    const pill = document.createElement('span');
+    pill.className = 'row-pill';
+    pill.appendChild(createFaviconElement({ data: { url: node.url, favIconUrl: node.favIconUrl }, title: node.title })[0]);
+    pill.appendChild(Object.assign(document.createElement('span'), { className: 'closed-title', textContent: node.title || node.url }));
+    if (isBranch) {
+      const count = countClosedTabs(node);
+      pill.appendChild(Object.assign(document.createElement('span'), { className: 'closed-count', textContent: count, title: `${count} tabs` }));
+    }
+    row.appendChild(pill);
+    closedList.appendChild(row);
+    if (isOpen) node.children.forEach((child, i) => addRows(entryId, child, [...path, i], depth + 1));
+  };
+  recentlyClosed.forEach(entry => addRows(entry.id, entry, [], 0));
+}
+
+function openRecentlyClosedDialog() {
+  closeAllOverlays('closed');
+  renderRecentlyClosed();
+  showAboveButton(closedDialog, closedBtn);
+}
+
+function closeRecentlyClosedDialog() {
+  hideFromButton(closedDialog, closedBtn);
+}
+
+closedBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (closedDialog.classList.contains('show')) closeRecentlyClosedDialog();
+  else openRecentlyClosedDialog();
+});
+
+// A row reopens its tab and everything under it. Reopening a whole entry closes the dialog;
+// reopening one tab of a branch keeps it open, since the rest of the branch is still listed.
+closedList.addEventListener('click', async (e) => {
+  const row = e.target.closest('.closed-item');
+  if (!row) return;
+  if (e.target.closest('.closed-exp')) {
+    const { key } = row.dataset;
+    if (expandedClosed.has(key)) expandedClosed.delete(key);
+    else expandedClosed.add(key);
+    await renderRecentlyClosed();
+    closedList.querySelector(`.closed-item[data-key="${key}"] .closed-exp`)?.focus();
+    return;
+  }
+  const path = row.dataset.path ? row.dataset.path.split('/').map(Number) : [];
+  if (path.length === 0) closeRecentlyClosedDialog();
+  const { id: windowId } = await chrome.windows.getCurrent();
+  await chrome.runtime.sendMessage({ type: 'REOPEN_CLOSED', entryId: row.dataset.entry, path, windowId });
+});
+
+closedList.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('closed-item')) {
+    e.preventDefault();
+    e.target.click();
+  }
+});
+
+document.addEventListener('click', (e) => {
+  if (closedDialog.classList.contains('show') &&
+      !closedDialog.contains(e.target) &&
+      !closedBtn.contains(e.target)) {
+    closeRecentlyClosedDialog();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && closedDialog.classList.contains('show')) {
+    closeRecentlyClosedDialog();
   }
 });
 
