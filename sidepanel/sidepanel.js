@@ -20,6 +20,28 @@ let pinnedTabIds = new Set();
 // Mirrored from storage so the synchronous pill menu can read it.
 let persistentPinsEnabled = true;
 
+// Chrome 155+. Older versions have split view but no API for it, so the panel shows none.
+const SPLIT_API = typeof chrome.tabs.createSplit === 'function';
+
+// A split pair is one row keyed by its anchor's tab id; this finds the row for either half.
+let splitRowOf = new Map();
+
+function rebuildSplitRows() {
+  splitRowOf = new Map();
+  tree.getRootNode().visit(node => {
+    node.data.split?.forEach(half => splitRowOf.set(half.tabId, node.key));
+  });
+}
+
+function rowKeyFor(tabId) {
+  return splitRowOf.get(tabId) ?? String(tabId);
+}
+
+function rowTabIds(node) {
+  if (node.data.isGroup) return [];
+  return node.data.split ? node.data.split.map(half => half.tabId) : [parseInt(node.key)];
+}
+
 function getFaviconUrl(pageUrl, directFavIconUrl = null) {
   // Do NOT prefer tab.favIconUrl here: loading a site's own icon is cross-origin, and
   // sites sending Cross-Origin-Resource-Policy: same-origin (e.g. stackoverflow.com)
@@ -384,7 +406,14 @@ function matchesQuery(query, title, url) {
 }
 
 function makeSearchMatcher(query) {
-  return (node) => matchesQuery(query, node.title, node.data && node.data.url);
+  return (node) => {
+    if (!node.data?.split) return matchesQuery(query, node.title, node.data && node.data.url);
+    // Enter opens the half that matched.
+    const match = node.data.split.find(half => matchesQuery(query, half.title, half.url));
+    if (match) node.data.openTabId = match.tabId;
+    else delete node.data.openTabId;
+    return !!match;
+  };
 }
 
 // Null when no bookmark matches, so no empty "Bookmarks" header is shown.
@@ -519,6 +548,7 @@ $(document).ready(async () => {
     $('#search-input').val('');
     $('#clear-search').hide();
     clearSearchHighlight();
+    tree.getRootNode().visit(node => { delete node.data.openTabId; });
     const treeInstance = tree;
     treeInstance.clearFilter();
     removeBookmarksFromTree();
@@ -535,7 +565,7 @@ function openNode(node) {
 
   // Handle tab activation
   if (!node.data.isBookmarkFolder && !node.data.isGroup) {
-    const tabId = parseInt(node.key);
+    const tabId = node.data.split ? (node.data.openTabId ?? node.data.split[0].tabId) : parseInt(node.key);
     chrome.runtime.sendMessage({ type: 'ACTIVATE_TAB', tabId });
   }
 }
@@ -661,13 +691,7 @@ async function initTree() {
 
         // Helper: Get a node and all its descendant tabs (for grouping children too)
         const getAllTabsFromNode = (node) => {
-          const tabs = [];
-          if (!node.data.isGroup) {
-            tabs.push({
-              tabId: parseInt(node.key),
-              sourceGroupId: node.data.groupId ?? -1
-            });
-          }
+          const tabs = rowTabIds(node).map(tabId => ({ tabId, sourceGroupId: node.data.groupId ?? -1 }));
           if (node.children) {
             node.children.forEach(child => {
               tabs.push(...getAllTabsFromNode(child));
@@ -835,6 +859,34 @@ async function initTree() {
         return;
       }
 
+      // --- SPLIT PAIR RENDER ---
+      if (node.data.split) {
+        // Through Fancytree: it rewrites the span's class on every status change and keeps
+        // only the node's own extraClasses.
+        node.addClass('split-row');
+        const pairOnScreen = node.data.split.some(half => half.current);
+        const $pair = $('<div class="split-pair"></div>');
+        node.data.split.forEach(half => {
+          const $line = $('<div class="split-line"></div>').attr('data-tab-id', half.tabId);
+          if (half.current) $line.addClass('current');
+          else if (pairOnScreen) $line.addClass('on-screen');
+          $line.append(createFaviconElement({ data: half, title: half.title }));
+          $line.append($('<span class="tab-title-text"></span>').text(half.title));
+          if (half.audible) {
+            $line.append(`<span class="audio-indicator material-icons">${half.muted ? 'volume_off' : 'volume_up'}</span>`);
+          }
+          const $close = $('<div class="tab-close"><span class="material-icons" style="font-size: 16px;">close</span></div>');
+          $close.on('click', (e) => {
+            e.stopPropagation();
+            chrome.runtime.sendMessage({ type: 'CLOSE_TAB', tabId: half.tabId });
+          });
+          $line.append($close);
+          $pair.append($line);
+        });
+        $title.append($pair);
+        return;
+      }
+
       // --- TAB RENDER ---
       // Use unified favicon creation function
       $title.append(createFaviconElement(node));
@@ -893,6 +945,12 @@ async function initTree() {
       } else {
         clearSelection();
         lastClickedNode = node;
+        // Each line of a split row is its own tab; the expander and the gaps act on the row.
+        const $line = node.data.split && data.targetType !== 'expander' ? $(event.originalEvent?.target).closest('.split-line') : $();
+        if ($line.length) {
+          chrome.runtime.sendMessage({ type: 'ACTIVATE_TAB', tabId: $line.data('tabId') });
+          return false;
+        }
       }
     },
     beforeActivate: (event, data) => {
@@ -904,6 +962,7 @@ async function initTree() {
   });
 
   tree = $.ui.fancytree.getTree('#tree');
+  rebuildSplitRows();
 
   console.timeEnd('🕐 TOTAL: initTree');
 }
@@ -1153,6 +1212,7 @@ async function reloadTree() {
 
     rootNode.removeChildren();
     rootNode.addChildren(combinedTree);
+    rebuildSplitRows();
 
     // The nodes above are new objects, so Fancytree's active node is gone and the row
     // for the current tab would render unhighlighted until the next activation.
@@ -1192,7 +1252,18 @@ function filterNodesByWindow(nodes, windowId) {
 
 function updateNode(tabId, tab, changeInfo = {}) {
   if (!tree) return; // Guard against race condition
-  const node = tree.getNodeByKey(String(tabId));
+  const node = tree.getNodeByKey(rowKeyFor(tabId));
+  const half = node?.data.split?.find(h => h.tabId === tabId);
+  if (half) {
+    if (tab.title) half.title = tab.title;
+    if (tab.url) half.url = tab.url;
+    if (tab.favIconUrl) half.favIconUrl = tab.favIconUrl;
+    if (changeInfo.audible !== undefined) half.audible = changeInfo.audible;
+    if (changeInfo.mutedInfo !== undefined) half.muted = changeInfo.mutedInfo.muted;
+    node.title = node.data.split.map(h => h.title).join(' · ');
+    node.renderTitle();
+    return;
+  }
   if (node) {
     // Update node data and manually update DOM elements for performance
     if (tab.title) {
@@ -1262,9 +1333,14 @@ function updateActiveTab(tabId) {
   // Ignore activations for tabs not in this window's tree, else another window's
   // activation would clear this panel's highlight and re-add none. Pinned tabs are
   // absent from the tree by design, so they must not be filtered out here.
-  if (!tree.getNodeByKey(String(tabId)) && !pinnedTabIds.has(tabId)) return;
+  const rowKey = rowKeyFor(tabId);
+  if (!tree.getNodeByKey(rowKey) && !pinnedTabIds.has(tabId)) return;
   tree.getRootNode().visit((node) => {
-    const isActive = parseInt(node.key) === tabId;
+    const isActive = node.key === rowKey;
+    if (node.data.split?.some(half => half.current !== (half.tabId === tabId))) {
+      node.data.split.forEach(half => { half.current = half.tabId === tabId; });
+      node.renderTitle();
+    }
     node.data.active = isActive;
     if (isActive) {
       $(node.span).addClass('active-tab');
@@ -1283,7 +1359,7 @@ function updateActiveTab(tabId) {
   // would keep the old one: it stays purple, and Fancytree suppresses `activate` for
   // an already-active node, so clicking it sends no ACTIVATE_TAB and the tab never
   // reopens. {noEvents: true} — this mirrors Chrome's state, it doesn't request it.
-  if (!tree.getNodeByKey(String(tabId))) {
+  if (!tree.getNodeByKey(rowKey)) {
     const stale = tree.getActiveNode();
     if (stale) {
       stale.setActive(false, { noEvents: true });
@@ -1398,8 +1474,30 @@ function buildMenuItems(context) {
     return items;
   }
   
+  if (context.type === 'tab' && context.node.data.split) {
+    const half = context.node.data.split.find(h => h.tabId === context.lineTabId);
+    items.push({ icon: 'call_split', label: 'Separate split view', action: 'separateSplit' });
+    items.push({ type: 'separator' });
+    items.push({ icon: 'content_copy', label: 'Duplicate tab', action: 'duplicate' });
+    if (half.audible) {
+      items.push({ icon: half.muted ? 'volume_up' : 'volume_off', label: half.muted ? 'Unmute tab' : 'Mute tab', action: 'toggleMute' });
+    }
+    // No Pin: pinned tabs can't be split, and pinning one half would end the split.
+    items.push({ icon: 'create_new_folder', label: 'Add to new group', action: 'createGroup' });
+    items.push({ type: 'separator' });
+    items.push({ icon: 'close', label: 'Close tab', action: 'closeTab' });
+    items.push({ icon: 'close', label: 'Close tab with children', action: 'closeWithChildren' });
+    items.push({ icon: 'delete_sweep', label: 'Close other tabs', action: 'closeOthers' });
+    return items;
+  }
+
   if (context.type === 'tab') {
     items.push({ icon: 'content_copy', label: 'Duplicate tab', action: 'duplicate' });
+    const current = tree.getActiveNode();
+    if (SPLIT_API && current && current !== context.node && current.data.active && !current.data.split &&
+        !current.data.isGroup && current.data.groupId === context.node.data.groupId) {
+      items.push({ icon: 'vertical_split', label: 'New split view with current tab', action: 'splitWithCurrent' });
+    }
     
     // Add mute/unmute option if tab has audio
     if (context.node.data.audible) {
@@ -1416,10 +1514,17 @@ function buildMenuItems(context) {
     items.push({ icon: 'close', label: 'Close tab with children', action: 'closeWithChildren' });
     items.push({ icon: 'delete_sweep', label: 'Close other tabs', action: 'closeOthers' });
   } else if (context.type === 'multi') {
-    items.push({ icon: 'create_new_folder', label: `Add ${context.nodes.length} tabs to new group`, action: 'createGroup' });
+    const tabCount = context.nodes.reduce((sum, n) => sum + rowTabIds(n).length, 0);
+    const [a, b] = context.nodes;
+    const isPlainTab = n => !n.data.split && !n.data.isGroup && !n.data.isBookmark && !n.data.isBookmarkFolder;
+    if (SPLIT_API && context.nodes.length === 2 && isPlainTab(a) && isPlainTab(b) && a.data.groupId === b.data.groupId) {
+      items.push({ icon: 'vertical_split', label: 'New split view', action: 'splitSelected' });
+      items.push({ type: 'separator' });
+    }
+    items.push({ icon: 'create_new_folder', label: `Add ${tabCount} tabs to new group`, action: 'createGroup' });
     items.push({ type: 'separator' });
-    items.push({ icon: 'close', label: `Close ${context.nodes.length} tabs`, action: 'close' });
-    items.push({ icon: 'account_tree', label: `Close ${context.nodes.length} tabs with children`, action: 'closeWithChildren' });
+    items.push({ icon: 'close', label: `Close ${tabCount} tabs`, action: 'close' });
+    items.push({ icon: 'account_tree', label: `Close ${tabCount} tabs with children`, action: 'closeWithChildren' });
   } else if (context.type === 'group') {
     items.push({ icon: 'edit', label: 'Edit group name', action: 'editGroup' });
     items.push({ icon: 'folder_off', label: 'Ungroup tabs', action: 'ungroup' });
@@ -1496,7 +1601,38 @@ async function handleMenuAction(action) {
       }
       break;
     }
+    case 'splitSelected': {
+      const [anchor, join] = context.nodes;
+      clearSelection();
+      await chrome.runtime.sendMessage({ type: 'SPLIT_TABS', anchorId: parseInt(anchor.key), joinId: parseInt(join.key) });
+      break;
+    }
+    case 'splitWithCurrent': {
+      const current = tree.getActiveNode();
+      if (current) {
+        await chrome.runtime.sendMessage({ type: 'SPLIT_TABS', anchorId: parseInt(current.key), joinId: parseInt(context.node.key) });
+      }
+      break;
+    }
+    case 'separateSplit': {
+      await chrome.runtime.sendMessage({ type: 'SEPARATE_SPLIT', tabId: context.lineTabId });
+      break;
+    }
+    case 'closeTab': {
+      await chrome.tabs.remove(context.lineTabId);
+      break;
+    }
     case 'duplicate': {
+      if (context.node.data.split) {
+        // tabs.duplicate would land between the two halves and end the split, so the copy is
+        // a new tab with the same page just after the pair (without its back/forward history).
+        const half = context.node.data.split.find(h => h.tabId === context.lineTabId);
+        const right = await chrome.tabs.get(context.node.data.split[1].tabId);
+        const copy = await chrome.tabs.create({ url: half.url, index: right.index + 1, windowId: right.windowId, active: false });
+        if (right.groupId > -1) await chrome.tabs.group({ groupId: right.groupId, tabIds: copy.id });
+        await chrome.runtime.sendMessage({ type: 'SET_TAB_PARENT', tabId: copy.id, parentId: parseInt(context.node.key) });
+        break;
+      }
       const originalTabId = parseInt(context.node.key);
       const newTab = await chrome.tabs.duplicate(originalTabId);
       // Make the duplicate a child of the original tab
@@ -1508,8 +1644,8 @@ async function handleMenuAction(action) {
       break;
     }
     case 'toggleMute': {
-      const tabId = parseInt(context.node.key);
-      const currentMuted = context.node.data.muted;
+      const tabId = context.lineTabId ?? parseInt(context.node.key);
+      const currentMuted = context.node.data.split?.find(h => h.tabId === tabId)?.muted ?? context.node.data.muted;
       await chrome.tabs.update(tabId, { muted: !currentMuted });
       break;
     }
@@ -1550,7 +1686,7 @@ async function handleMenuAction(action) {
     }
     case 'close': {
       const tabIds = context.type === 'multi'
-        ? context.nodes.filter(n => !n.data.isGroup).map(n => parseInt(n.key))
+        ? context.nodes.flatMap(rowTabIds)
         : [parseInt(context.node.key)];
       await chrome.tabs.remove(tabIds);
       clearSelection();
@@ -1569,10 +1705,7 @@ async function handleMenuAction(action) {
     case 'closeWithChildren': {
       // Helper to collect all descendant tab IDs from a Fancytree node
       const collectAllTabIds = (node) => {
-        const ids = [];
-        if (!node.data.isGroup) {
-          ids.push(parseInt(node.key));
-        }
+        const ids = [...rowTabIds(node)];
         if (node.children) {
           node.children.forEach(child => {
             ids.push(...collectAllTabIds(child));
@@ -1717,6 +1850,8 @@ document.getElementById('tree').addEventListener('contextmenu', (e) => {
       context = { type: 'multi', node, nodes: Array.from(selectedNodes) };
     } else {
       context = { type: 'tab', node, nodes: [node] };
+      // On a split row the menu acts on the line that was right-clicked.
+      if (node.data.split) context.lineTabId = $(e.target).closest('.split-line').data('tabId') ?? node.data.split[0].tabId;
     }
   } else {
     context = { type: 'empty', node: null, nodes: [] };
@@ -2334,10 +2469,7 @@ function getGroupingKey(url) {
  * Collect all tab IDs from a node and its descendants
  */
 function collectAllTabIdsFromNode(node) {
-  const ids = [];
-  if (!node.data.isGroup) {
-    ids.push(parseInt(node.key));
-  }
+  const ids = [...rowTabIds(node)];
   if (node.children) {
     node.children.forEach(child => {
       ids.push(...collectAllTabIdsFromNode(child));
@@ -2355,7 +2487,7 @@ function collectAllTabIdsFromNode(node) {
 function captureTreeEdges(rootNodes) {
   const inSet = new Set();
   const walk = (n) => {
-    if (!n.data.isGroup) inSet.add(parseInt(n.key));
+    rowTabIds(n).forEach(id => inSet.add(id));
     if (n.children) n.children.forEach(walk);
   };
   rootNodes.forEach(walk);
@@ -2364,7 +2496,8 @@ function captureTreeEdges(rootNodes) {
   const emit = (n, parentTabId) => {
     if (n.data.isGroup) return;
     const tabId = parseInt(n.key);
-    edges.push({ tabId, parentId: parentTabId != null && inSet.has(parentTabId) ? parentTabId : null });
+    const parentId = parentTabId != null && inSet.has(parentTabId) ? parentTabId : null;
+    rowTabIds(n).forEach(id => edges.push({ tabId: id, parentId }));
     if (n.children) n.children.forEach(c => emit(c, tabId));
   };
   rootNodes.forEach(n => emit(n, null));

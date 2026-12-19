@@ -1123,6 +1123,123 @@ span.bookmark-node.fancytree-folder .bookmark-title-text {
   }
 }
 
+/* --- Split view pair: one row, the two halves side by side as in Chrome --- */
+/* The row keeps Fancytree's active and selection classes; they paint the pair box or a line
+   instead of the whole title, so the current half stands out from the one beside it. */
+.fancytree-container span.fancytree-node.split-row span.fancytree-title {
+  height: auto;
+  padding: 0;
+  font-weight: normal;
+}
+
+body .fancytree-container span.fancytree-node.split-row:is(:hover, .active-tab, .fancytree-active, .multi-selected, .search-target) span.fancytree-title {
+  background: transparent !important;
+}
+
+.split-pair {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  /* Room inside the outline so a line's pill floats like a tab row's instead of filling it. */
+  padding: 2px 4px;
+  border: 1px solid var(--sys-color-outline-variant);
+  border-radius: calc(var(--sys-shape-corner) + 4px);
+}
+
+.split-row.multi-selected .split-pair {
+  background: var(--sys-color-secondary-container);
+}
+
+.split-row.search-target .split-pair {
+  background: var(--sys-color-surface-hover);
+}
+
+.split-line {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--row-height);
+  padding: 0 6px 0 8px;
+  margin: 1px 0;
+  border-radius: var(--sys-shape-corner);
+  transition: background-color 0.15s ease;
+}
+
+.split-line .tab-favicon {
+  margin-right: 8px;
+}
+
+.split-line .tab-title-text {
+  padding-right: 4px;
+}
+
+.split-line + .split-line {
+  position: relative;
+  margin-left: 3px;
+}
+
+.split-line + .split-line::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 9px;
+  bottom: 9px;
+  width: 1px;
+  background: var(--sys-color-outline-variant);
+}
+
+/* The half beside the current one: a lighter tint of the current colour, so hovering it still
+   shows. */
+.fancytree-container .split-row .split-line.on-screen {
+  background: color-mix(in srgb, var(--sys-color-secondary-container) 50%, transparent);
+}
+
+/* Hover and current mirror a tab row's title: the current tab's row shows Fancytree's
+   active-node colours, current beats the plain hover, and the themed hovers below beat
+   current, as they do on tab rows. */
+.fancytree-container .split-row .split-line:hover {
+  background: var(--sys-color-surface-hover);
+}
+
+.fancytree-container .split-row .split-line.current {
+  background: var(--sys-color-secondary-container) !important;
+}
+
+body.theme-light .fancytree-container .split-row .split-line:hover {
+  background: var(--sys-color-surface-hover) !important;
+}
+
+body.theme-dark .fancytree-container .split-row .split-line:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  body.theme-auto .fancytree-container .split-row .split-line:hover {
+    background: rgba(255, 255, 255, 0.08) !important;
+  }
+}
+
+body .fancytree-container .split-row .split-line .tab-title-text {
+  color: var(--sys-color-on-surface) !important;
+}
+
+body .fancytree-container .split-row .split-line.current .tab-title-text {
+  color: var(--sys-color-on-secondary-container) !important;
+}
+
+body .fancytree-container .split-row .split-line:hover .tab-title-text {
+  color: var(--sys-color-on-surface) !important;
+}
+
+.fancytree-container .split-row .split-line .tab-close {
+  opacity: 0;
+}
+
+.fancytree-container .split-row .split-line:hover .tab-close {
+  opacity: 1;
+}
+
 /* --- Context Menu Styling --- */
 .context-menu {
   position: fixed;

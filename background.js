@@ -8,6 +8,10 @@ import {
   createRestoreMatcher,
   buildClosedEntries,
   takeFromClosed,
+  wouldCreateCycle,
+  reconcileSplits,
+  normalizeSplitPairs,
+  splitRows,
 } from './lib/tree-logic.mjs';
 
 // Set to true to enable verbose per-event logging during development.
@@ -99,6 +103,7 @@ async function initializeTree() {
     const { treeSessionSeen } = await chrome.storage.session.get('treeSessionSeen');
     if (!treeSessionSeen) {
       chrome.storage.session.set({ treeSessionSeen: true });
+      splitsFoundOnce = true;
       const openIds = new Set(tabs.map(t => t.id));
       const closed = Object.values(storedTree).filter(n => !openIds.has(n.tabId));
       if (closed.length > 0) {
@@ -150,6 +155,9 @@ async function initializeTree() {
         audible: tab.audible || false, // Track audio playing state
         muted: tab.mutedInfo?.muted || false, // Track muted state
         pinned: tab.pinned || false,
+        splitViewId: tab.splitViewId ?? -1,
+        splitPartner: storedTree[tab.id]?.splitPartner,
+        endedSplit: storedTree[tab.id]?.endedSplit,
         level: 0
       });
     }
@@ -187,6 +195,7 @@ async function initializeTree() {
     }
     DEBUG && console.timeEnd('Init:Total');
     isInitializing = false;
+    splitWrite(() => runSplitReconcile());
   }
 }
 
@@ -359,6 +368,7 @@ async function cleanupStaleTabsFromTree() {
       log(`Cleaned up ${removedCount} stale tab(s) from tree`);
       saveTree();
     }
+    return currentTabs;
   } catch (error) {
     console.error('Error during stale tab cleanup:', error);
   }
@@ -492,19 +502,6 @@ function applyTreeEdges(assignments) {
   saveTree();
 }
 
-// True if making `parentId` the parent of `tabId` would form a cycle. Loop bound by
-// tree size so a pre-existing cycle can't hang it.
-function wouldCreateCycle(tabId, parentId) {
-  let cursor = parentId;
-  let hops = 0;
-  while (cursor != null && hops++ <= tabTree.size) {
-    if (cursor === tabId) return true;
-    const node = tabTree.get(cursor);
-    cursor = node ? node.parentId : null;
-  }
-  return false;
-}
-
 function linkTreeEdge(tabId, parentId) {
   const node = tabTree.get(tabId);
   if (!node) return;
@@ -519,6 +516,103 @@ function linkTreeEdge(tabId, parentId) {
     const parent = tabTree.get(parentId);
     if (!parent.children.includes(tabId)) parent.children.push(tabId);
   }
+}
+
+// --- Split view ---
+// A pair is recorded on its anchor (splitPartner) and every decision re-reads Chrome's live
+// tabs, so the result doesn't depend on which events this worker saw before it slept.
+
+// Chrome reports a split as ended just before it reports one of its tabs closed.
+const SPLIT_HANDOFF_MS = 1000;
+// Set by the first initializeTree of a browser session: pairs seen then were restored or
+// already open, not just made.
+let splitsFoundOnce = false;
+let splitChain = Promise.resolve();
+function splitWrite(fn) {
+  const run = splitChain.then(fn, fn);
+  splitChain = run.catch(() => {});
+  return run;
+}
+
+async function runSplitReconcile(liveTabs) {
+  if (typeof chrome.tabs.createSplit !== 'function') return;
+  const tabs = liveTabs ?? await chrome.tabs.query({});
+  const { splitsSeeded } = await chrome.storage.local.get('splitsSeeded');
+  // A pair with no record is new unless it was already there when split support arrived,
+  // when this browser session started, or while Chrome is still restoring tabs.
+  const formNew = !!splitsSeeded && !splitsFoundOnce && Date.now() > restoreMatchUntil;
+  splitsFoundOnce = false;
+  if (!splitsSeeded) chrome.storage.local.set({ splitsSeeded: true });
+
+  tabs.forEach(tab => {
+    const node = tabTree.get(tab.id);
+    if (node) node.splitViewId = tab.splitViewId ?? -1;
+  });
+  const currentTabIds = new Set(tabs.filter(t => t.active).map(t => t.id));
+  const { drop, add, edges } = reconcileSplits(tabTree, tabs, { formNew, currentTabIds });
+  if (drop.length === 0 && add.length === 0) return;
+
+  const now = Date.now();
+  drop.forEach(anchorId => {
+    const anchor = tabTree.get(anchorId);
+    anchor.endedSplit = { partnerId: anchor.splitPartner, at: now };
+    delete anchor.splitPartner;
+  });
+  add.forEach(({ anchorId, partnerId }) => { tabTree.get(anchorId).splitPartner = partnerId; });
+  applyTreeEdges(edges);
+  notifySidepanel('TAB_MOVED', {});
+}
+
+// Splits two existing tabs from the panel; the anchor keeps its place and the joining tab's
+// own children move to that tab's old parent, as when a split is made in Chrome. On failure
+// everything is put back, so the panel never shows a half-made split.
+async function splitTabs(anchorId, joinId) {
+  const [anchor, join] = await Promise.all([anchorId, joinId].map(id => chrome.tabs.get(id).catch(() => null)));
+  const anchorNode = tabTree.get(anchorId);
+  const joinNode = tabTree.get(joinId);
+  if (!anchor || !join || !anchorNode || !joinNode || anchor.windowId !== join.windowId ||
+      anchor.pinned || join.pinned || anchor.groupId !== join.groupId ||
+      anchor.splitViewId > -1 || join.splitViewId > -1) {
+    return { ok: false };
+  }
+  const before = { index: join.index, groupId: join.groupId, parentId: joinNode.parentId ?? null };
+  const children = [...tabTree.values()].filter(n => n.parentId === joinId).map(n => n.tabId);
+  try {
+    if (Math.abs(join.index - anchor.index) !== 1) {
+      // Chrome takes the tab out before inserting it, so from the left the anchor's index is
+      // already the slot after it.
+      await chrome.tabs.move(joinId, { index: join.index < anchor.index ? anchor.index : anchor.index + 1 });
+      if ((await chrome.tabs.get(joinId)).groupId !== anchor.groupId) {
+        if (anchor.groupId > -1) await chrome.tabs.group({ groupId: anchor.groupId, tabIds: joinId });
+        else await chrome.tabs.ungroup(joinId);
+        if ((await chrome.tabs.get(joinId)).groupId !== anchor.groupId) throw new Error('group changed');
+      }
+    }
+    await chrome.tabs.createSplit([anchorId, joinId]);
+  } catch {
+    await chrome.tabs.move(joinId, { index: before.index }).catch(() => {});
+    const now = await chrome.tabs.get(joinId).catch(() => null);
+    if (now && now.groupId !== before.groupId) {
+      if (before.groupId > -1) await chrome.tabs.group({ groupId: before.groupId, tabIds: joinId }).catch(() => {});
+      else await chrome.tabs.ungroup(joinId).catch(() => {});
+    }
+    linkTreeEdge(joinId, before.parentId);
+    saveTree();
+    notifySidepanel('TAB_MOVED', {});
+    return { ok: false };
+  }
+  anchorNode.splitPartner = joinId;
+  children.forEach(childId => linkTreeEdge(childId, before.parentId));
+  saveTree();
+  await chrome.tabs.update(anchorId, { active: true });
+  notifySidepanel('TAB_MOVED', {});
+  return { ok: true };
+}
+
+async function separateSplit(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!(tab?.splitViewId > -1)) return { ok: false };
+  return chrome.tabs.unsplit(tab.splitViewId).then(() => ({ ok: true }), () => ({ ok: false }));
 }
 
 // --- Recently closed ---
@@ -867,7 +961,8 @@ async function syncPinOrder(tabId, windowId, toIndex) {
     for (const [index, pin] of persistentPins.entries()) {
       const copyId = [...pinCopies].find(([, c]) => c.pinId === pin.id && c.windowId === otherWindow)?.[0];
       const tab = copyId == null ? null : await chrome.tabs.get(copyId).catch(() => null);
-      if (tab && tab.pinned && tab.index !== index) await chrome.tabs.move(copyId, { index }).catch(() => {});
+      // Any move ends a split, and pinned splits are left to Chrome.
+      if (tab && tab.pinned && !(tab.splitViewId > -1) && tab.index !== index) await chrome.tabs.move(copyId, { index }).catch(() => {});
     }
   }
 }
@@ -1035,6 +1130,7 @@ async function onTabCreated(tab) {
     audible: tab.audible || false, // Track audio playing state
     muted: tab.mutedInfo?.muted || false, // Track muted state
     pinned: tab.pinned || false,
+    splitViewId: tab.splitViewId ?? -1,
     level: 0
   });
   log('✅ Tab added to tabTree synchronously');
@@ -1056,9 +1152,10 @@ async function onTabCreated(tab) {
   // STEP 3: CRITICAL - Check if groupId changed while we were doing async operations
   // If onTabUpdated fired with a groupId change, respect that and clear parent
   const currentNode = tabTree.get(tab.id);
-  // A parent set while this awaited (a reopened closed branch) is known, not guessed.
-  if (currentNode.parentId != null) parentId = currentNode.parentId;
-  if (currentNode.groupId > -1) {
+  // A parent set while this awaited (a reopened closed branch) is known, not guessed. A tab
+  // that joined a split meanwhile was placed by the split reconcile, top level included.
+  if (currentNode.parentId != null || currentNode.splitViewId > -1) parentId = currentNode.parentId;
+  if (currentNode.groupId > -1 && !(currentNode.splitViewId > -1)) {
     log(`🎯 Tab ${tab.id} is in group ${currentNode.groupId}, clearing parentId`);
     parentId = null; // Groups take precedence over nesting
   }
@@ -1098,13 +1195,18 @@ function onTabRemoved(tabId, isWindowClosing = false) {
         parent.children = parent.children.filter(id => Number(id) !== Number(tabId));
       }
     }
-    // Re-parent children to grand-parent (or root)
+    // Re-parent children to the grand-parent (or root); a split's anchor hands them to its
+    // partner instead. Chrome ends the split just before the close, so the record may
+    // already be gone and only endedSplit is left.
+    const heirId = node.splitPartner ??
+      (node.endedSplit && Date.now() - node.endedSplit.at < SPLIT_HANDOFF_MS ? node.endedSplit.partnerId : null);
+    const newParentId = heirId != null && tabTree.has(heirId) ? heirId : node.parentId;
     node.children.forEach(childId => {
       const child = tabTree.get(childId);
       if (child) {
-        child.parentId = node.parentId;
-        if (node.parentId) {
-          const parent = tabTree.get(node.parentId);
+        child.parentId = newParentId;
+        if (newParentId) {
+          const parent = tabTree.get(newParentId);
           if (parent) parent.children.push(childId);
         }
       }
@@ -1161,6 +1263,11 @@ function onTabUpdated(tabId, changeInfo, tab) {
 
       if (oldGroupId > -1) refreshGroupSnapshot(oldGroupId);
       if (newGroupId > -1) refreshGroupSnapshot(newGroupId);
+    }
+
+    if (changeInfo.splitViewId !== undefined) {
+      node.splitViewId = changeInfo.splitViewId;
+      splitWrite(() => runSplitReconcile());
     }
 
     // Keep a grouped tab's mirror current when its title/url changes
@@ -1225,6 +1332,10 @@ function onTabReplaced(addedTabId, removedTabId) {
       const child = tabTree.get(childId);
       if (child) child.parentId = addedTabId;
     });
+    tabTree.forEach(other => {
+      if (other.splitPartner === removedTabId) other.splitPartner = addedTabId;
+      if (other.endedSplit?.partnerId === removedTabId) other.endedSplit.partnerId = addedTabId;
+    });
 
     saveTree();
     if (node.groupId > -1) refreshGroupSnapshot(node.groupId);
@@ -1253,8 +1364,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await initializationPromise;
       }
       // Clean up any stale tabs before building tree structure
-      await cleanupStaleTabsFromTree();
-      sendResponse({ tree: buildTreeStructure() });
+      const liveTabs = await cleanupStaleTabsFromTree() ?? await chrome.tabs.query({});
+      await splitWrite(() => runSplitReconcile(liveTabs));
+      sendResponse({ tree: buildTreeStructure(liveTabs) });
     } else if (message.type === 'GET_BOOKMARKS') {
       const bookmarks = await chrome.bookmarks.getTree();
       sendResponse({ bookmarks: convertBookmarksToTreeFormat(bookmarks[0].children) });
@@ -1278,7 +1390,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       // A cycle makes both nodes' subtree unreachable in buildTreeStructure (tabs
       // vanish from the panel while still open).
-      if (node && parentNode && !wouldCreateCycle(tabId, parentId)) {
+      if (node && parentNode && !wouldCreateCycle(tabTree, tabId, parentId)) {
         // Remove from old parent's children if it had one
         if (node.parentId && tabTree.has(node.parentId)) {
           const oldParent = tabTree.get(node.parentId);
@@ -1300,6 +1412,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     } else if (message.type === 'GET_SAVED_GROUPS') {
       const { savedGroups = [] } = await chrome.storage.local.get('savedGroups');
       sendResponse({ savedGroups });
+    } else if (message.type === 'SPLIT_TABS') {
+      sendResponse(await splitWrite(() => splitTabs(message.anchorId, message.joinId)));
+    } else if (message.type === 'SEPARATE_SPLIT') {
+      sendResponse(await splitWrite(() => separateSplit(message.tabId)));
     } else if (message.type === 'REOPEN_CLOSED') {
       await reopenClosed(message.entryId, message.path || [], message.windowId);
       sendResponse({ success: true });
@@ -1349,6 +1465,7 @@ function updateTreeFromStructure(nodes, parentId = null, level = 0) {
 }
 
 function saveTree() {
+  normalizeSplitPairs(tabTree).forEach(({ tabId, parentId }) => linkTreeEdge(tabId, parentId));
   const treeObj = {};
   tabTree.forEach((node, id) => {
     treeObj[id] = node;
@@ -1356,10 +1473,14 @@ function saveTree() {
   chrome.storage.local.set({ tabTree: treeObj });
 }
 
-function buildTreeStructure() {
+function buildTreeStructure(liveTabs = []) {
   const roots = [];
   const nodeMap = new Map(); // Tab Nodes
   const groupNodeMap = new Map(); // Group Nodes
+  const pairs = splitRows(tabTree, liveTabs);
+  const pairOfAnchor = new Map(pairs.map(pair => [pair.anchorId, pair]));
+  const anchorOfPartner = new Map(pairs.map(pair => [pair.partnerId, pair.anchorId]));
+  const isCurrent = new Set(liveTabs.filter(t => t.active).map(t => t.id));
 
   // 1. Create Nodes for Groups
   groupMap.forEach(group => {
@@ -1385,16 +1506,26 @@ function buildTreeStructure() {
 
   // 2. Create Nodes for Tabs
   tabTree.forEach((node, id) => {
+    if (anchorOfPartner.has(id)) return;
+    const pair = pairOfAnchor.get(id);
+    const halves = pair && [pair.left, pair.right].map(tabId => {
+      const half = tabTree.get(tabId);
+      return {
+        tabId, title: half.title, url: half.url, favIconUrl: half.favIconUrl,
+        audible: half.audible, muted: half.muted, current: isCurrent.has(tabId)
+      };
+    });
     nodeMap.set(id, {
       key: String(id),
-      title: node.title,
+      title: halves ? halves.map(h => h.title).join(' · ') : node.title,
       expanded: true,
       children: [],
       data: {
+        split: halves,
         tabId: node.tabId,
         windowId: node.windowId,
         url: node.url,
-        active: node.active,
+        active: halves ? halves.some(h => h.current) : node.active,
         favIconUrl: node.favIconUrl,
         groupId: node.groupId, // Ensure this is passed
         audible: node.audible, // Pass audio state to sidepanel
@@ -1408,18 +1539,20 @@ function buildTreeStructure() {
   tabTree.forEach((node, id) => {
     const treeNode = nodeMap.get(id);
 
-    if (node.pinned) return;
+    if (node.pinned || !treeNode) return;
 
     // Logic: Nesting (custom) > Grouping (native) > Root
     // Nest only when child and parent share group membership; otherwise a child in a
     // different group (or ungrouped) would render inside its parent's group folder,
     // misrepresenting Chrome's membership. A pinned parent is never drawn, so nesting
     // under it would drop this node from the render entirely.
-    const parentNode = node.parentId != null ? tabTree.get(node.parentId) : null;
+    // A partner has no row of its own; anything still under it is drawn under its pair.
+    const parentId = anchorOfPartner.get(node.parentId) ?? node.parentId;
+    const parentNode = parentId != null ? tabTree.get(parentId) : null;
     const sharesParentGroup = parentNode && parentNode.groupId === node.groupId && !parentNode.pinned;
-    if (node.parentId && nodeMap.has(node.parentId) && sharesParentGroup) {
+    if (parentId && nodeMap.has(parentId) && sharesParentGroup) {
       // Child of another tab -> Stay nested (Hybrid Model)
-      nodeMap.get(node.parentId).children.push(treeNode);
+      nodeMap.get(parentId).children.push(treeNode);
     } else if (node.groupId !== undefined && node.groupId !== null && node.groupId > -1 && groupNodeMap.has(node.groupId)) {
       // Child of a Group -> Go into Group Folder
       log(`Tab ${id} (${node.title}) -> Group ${node.groupId} | Group exists: ${groupNodeMap.has(node.groupId)}`);
@@ -1458,7 +1591,7 @@ function buildTreeStructure() {
     if (g.title) return;
     const all = [];
     const walk = (nodes) => nodes.forEach(n => {
-      all.push(n.data);
+      all.push(...(n.data.split ?? [n.data]));
       if (n.children) walk(n.children);
     });
     walk(g.children);
