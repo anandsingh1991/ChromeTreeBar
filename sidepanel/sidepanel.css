@@ -640,8 +640,10 @@ ul.fancytree-container li.group-parent-li.fancytree-hide * {
 }
 
 /* Hover State; .search-target is the search result ↑/↓ highlight and Enter opens. The Tab
-   groups and Recently closed lists use the same highlight (.row-pill). */
-.fancytree-container .fancytree-node:hover span.fancytree-title,
+   groups and Recently closed lists use the same highlight (.row-pill). `span.fancytree-node`
+   matches the specificity of Fancytree's own sky-blue hover, which this file (loaded after
+   it) then overrides. */
+.fancytree-container span.fancytree-node:hover span.fancytree-title,
 .fancytree-container .fancytree-node.search-target span.fancytree-title,
 .saved-group-item:hover .row-pill,
 .closed-item:is(:hover, :focus-visible) .row-pill {
