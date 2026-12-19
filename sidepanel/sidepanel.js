@@ -1897,9 +1897,10 @@ function showAboveButton(dialog, button) {
   const btn = button.getBoundingClientRect();
   const width = dialog.offsetWidth;
   const centered = btn.left + btn.width / 2 - width / 2;
-  dialog.style.left = `${Math.max(8, Math.min(centered, window.innerWidth - width - 8))}px`;
-  // Above the bar, not the button: the buttons sit low in a bar that is taller than they are.
-  dialog.style.bottom = `${window.innerHeight - document.getElementById('action-bar').getBoundingClientRect().top + 8}px`;
+  const left = Math.max(8, Math.min(centered, window.innerWidth - width - 8));
+  dialog.style.left = `${left}px`;
+  dialog.style.bottom = `${window.innerHeight - btn.top + 8}px`;
+  dialog.style.transformOrigin = `${btn.left + btn.width / 2 - left}px 100%`;
   button.classList.add('open');
   setTimeout(() => dialog.classList.add('show'), 0);
 }

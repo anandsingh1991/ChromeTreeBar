@@ -1295,39 +1295,31 @@ span.bookmark-node.fancytree-folder .bookmark-title-text {
   gap: 6px;
   /* Reserve space on the right so the absolutely-positioned settings gear
      never overlaps the action buttons. */
-  padding: 5px 52px 5px 12px;
+  padding: 6px 52px 6px 12px;
   background: var(--sys-color-background);
   border-top: 1px solid var(--sys-color-outline-variant);
   flex-shrink: 0;
   position: relative;
 }
 
-/* Each action is a circle with its name under it. Only the circle is a button; the name is a
-   label that brightens with it. Four equal slots share the bar's width. */
-.bar-slot {
+/* Tiles like Chrome's menu: icon over name, four equal tiles across the bar. */
+.slot-btn {
   flex: 1 1 0;
   min-width: 0;
-  height: 46px;
+  height: 42px;
+  padding: 0 2px;
+  border: 1px solid var(--sys-color-outline-variant);
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-}
-
-.slot-btn {
-  width: 30px;
-  height: 30px;
-  flex: none;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
+  gap: 1px;
   background: var(--sys-color-surface);
-  color: var(--sys-color-on-surface-variant);
+  color: var(--sys-color-primary);
+  font: inherit;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
+  transition: background-color 0.12s ease, transform 0.08s ease;
 }
 
 .slot-btn .material-icons {
@@ -1338,12 +1330,11 @@ span.bookmark-node.fancytree-folder .bookmark-title-text {
 .slot-btn:focus-visible,
 .slot-btn.open {
   background: var(--sys-color-surface-hover);
-  color: var(--sys-color-on-surface);
 }
 
 .slot-btn:active {
   background: var(--sys-color-outline-variant);
-  transform: scale(0.94);
+  transform: scale(0.97);
 }
 
 .slot-label {
@@ -1351,14 +1342,8 @@ span.bookmark-node.fancytree-folder .bookmark-title-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--sys-color-on-surface-variant);
-  transition: color 0.12s ease;
-}
-
-.bar-slot:has(.slot-btn:is(:hover, :focus-visible, .open)) .slot-label {
-  color: var(--sys-color-on-surface);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 /* Settings Button - Icon only, positioned to the right */
