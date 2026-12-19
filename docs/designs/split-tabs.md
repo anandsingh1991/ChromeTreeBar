@@ -1,14 +1,14 @@
 # Split tabs in the ChromeTreeBar panel
 
 *   **Author:** Anand Singh
-*   **Status:** Approved; phases 1–4 implemented, phase 5 (Reverse position) waits on Open Question 3
+*   **Status:** Implemented (phases 1–4); phase 5, Reverse position from the panel, dropped on 2026-12-19 in favour of Chrome's own
 *   **Date:** 2026-12-19
 
 --------------------------------------------------------------------------------
 
 ## Overview
 
-Chrome 145 added split view: two tabs shown side by side in one window, one of them current. Chrome 155 let extensions see and change splits without any permission: every tab has a `splitViewId`, and `tabs.createSplit` and `tabs.unsplit` pair and separate tabs. ChromeTreeBar shows the window's tabs as its own tree (nesting, groups as folders, newest first), not in Chrome's tab order. This design makes the panel show each split pair together, lets the user split two tabs, reverse a pair's sides, separate it and close one side from the panel, and keeps the panel consistent with splits made in Chrome's own UI.
+Chrome 145 added split view: two tabs shown side by side in one window, one of them current. Chrome 155 let extensions see and change splits without any permission: every tab has a `splitViewId`, and `tabs.createSplit` and `tabs.unsplit` pair and separate tabs. ChromeTreeBar shows the window's tabs as its own tree (nesting, groups as folders, newest first), not in Chrome's tab order. This design makes the panel show each split pair together, lets the user split two tabs, separate a pair and close one side from the panel, and keeps the panel consistent with splits made in Chrome's own UI.
 
 ### Requester decisions
 
@@ -17,7 +17,7 @@ The person who asked for this feature (the requester) decided the following on 2
 1.  A pair is drawn as one row inside a shared outline, with its two halves side by side in Chrome's left-to-right order, as Chrome's own vertical tabs show a split (changed from one below the other on 2026-12-19).
 2.  A pair takes the tree position of one of its tabs, the anchor. The other tab moves next to it; that tab's own children do not come with it but move up to its old parent.
 3.  The same rule applies whether the split was made in the panel or in Chrome.
-4.  From the panel: split two selected tabs, split a tab with the current tab, reverse the sides, separate, close one side.
+4.  From the panel: split two selected tabs, split a tab with the current tab, separate, close one side. Reversing the sides is left to Chrome's own Reverse position (decided 2026-12-19); the panel follows it.
 5.  A pair can be dragged, nested under other tabs, and have tabs nested under it.
 6.  Pinned tabs are not eligible for splits from the panel; pinned splits made in Chrome are out of scope.
 7.  Chrome below 155 shows no split features.
@@ -62,7 +62,7 @@ A user who splits two tabs in Chrome sees them joined in Chrome's tab strip, but
 
 *   A split pair made anywhere (the panel, Chrome's tab strip, menus or shortcut, another extension) appears as one row with its two halves side by side after the `TAB_MOVED` reload that follows Chrome's `splitViewId` change, and goes back to two rows after the reload that follows the split ending.
 *   The two halves are in Chrome's left-to-right order. The current half's line uses the current-line style; the other half's line uses the on-screen style while its partner is current.
-*   From the panel's right-click menu the user can split two tabs ("New split view" for two selected tabs, "New split view with current tab" for one right-clicked tab), separate a pair ("Separate split view"), and close one side, with the result visible in both the panel and Chrome. "Reverse position" is included if Open Question 3 passes.
+*   From the panel's right-click menu the user can split two tabs ("New split view" for two selected tabs, "New split view with current tab" for one right-clicked tab), separate a pair ("Separate split view"), and close one side, with the result visible in both the panel and Chrome. Reversing the sides is done with Chrome's own Reverse position, and the panel redraws the halves in the new order.
 *   A pair behaves as one unit in the tree: it can be dragged, nested under another tab, have tabs nested under it, and be moved into and out of tab groups, and none of these separate the split (Chrome behaviour 6).
 *   No panel action separates a split the user did not ask to change, except dragging a pinned split's pill in the pinned strip (pinned splits are out of scope).
 *   Forming, ending and finding a split never makes a tab disappear from the panel. The only tabs whose parent changes are: the joining tab, which moves next to the anchor; the joining tab's own children, which move to its old parent when a split forms (requester decision 2); and the anchor's nested tabs when the anchor closes, which go to the partner.
@@ -83,7 +83,7 @@ A user who splits two tabs in Chrome sees them joined in Chrome's tab strip, but
 
 *   **1. Which half is current right after Chrome's own split actions?** Gates step 2 of the anchor rule. Resolved by a manual test in real Chrome 155+ for "New split view with current tab", dragging a tab to the window edge, and Cmd+Option+N. If in all three the tab that was current before the split is still current right after, add step 2 ("the current half is the anchor"), with the current tab id taken from the live tabs; otherwise leave it out.
 *   **2. Does Chrome restore splits after a browser restart?** Answered 2026-12-19 in Chrome 158: yes, after quitting with Cmd+Q under "Continue where you left off", and the panel shows the pair as one row. Closing the last window with its close button on macOS doesn't quit Chrome, so the next window opens fresh (the closed one is in History → Recently closed). Nothing to build.
-*   **3. Does the emulated Reverse position show a visible glitch?** Gates "Reverse position". Resolved by a manual test in real Chrome. It is cut if the page area goes blank or unsplit for a moment, or the divider moves from where it was. If cut, phase 5 is dropped: the menu item, the `REVERSE_SPLIT` message and handler, and their checks.
+*   **3. Should the panel offer Reverse position?** Answered 2026-12-19: no. Chrome's own Reverse position swaps the sides directly, and in Chrome 158 the panel follows it (the halves swap, the anchor, place and nested tabs stay). An emulation would have to separate, move and re-split the pair. Phase 5 is dropped.
 *   **4. What happens when a pair is dragged to another window?** Expected: both halves attach to the new window; the existing attach rule makes each a top-level row there; if Chrome keeps them split, the reconcile keeps the pair record and the pair is drawn at the anchor's new place; if Chrome ends the split, the end rule applies. Resolved by a manual test; no extra code is planned for either outcome.
 *   **5. What happens on `onReplaced` for one half?** `onTabReplaced` already re-points tab ids in both directions; it is extended to the pair record. The reconcile handles both outcomes (still split or not). Recorded in the QA checklist.
 
@@ -114,11 +114,11 @@ A user who splits two tabs in Chrome sees them joined in Chrome's tab strip, but
 *   **When**: The panel draws the tree.
 *   **Then**: Each pair is one split row at the anchor's position. The partner is stored next to the anchor, and the partner's children are stored and drawn under the pair. No other tab changes parent.
 
-### CUJ 5: Reverse position (if Open Question 3 passes)
+### CUJ 5: Reverse position in Chrome
 
 *   **Given**: A pair A | B; A is the anchor and has tabs nested under the pair.
-*   **When**: The user right-clicks either line and chooses "Reverse position".
-*   **Then**: Chrome shows B | A; the half that was current is still current; the panel shows the lines in the new order; the anchor, the pair's place and its nested tabs are unchanged. If a step fails, the extension puts back A | B; if that also fails, the two tabs are separated and CUJ 6's outcome applies.
+*   **When**: The user chooses Reverse position in Chrome's split view menu.
+*   **Then**: Chrome shows B | A; the panel shows the halves in the new order; the anchor, the pair's place and its nested tabs are unchanged.
 
 ### CUJ 6: Separate split view
 
@@ -169,8 +169,8 @@ A user who splits two tabs in Chrome sees them joined in Chrome's tab strip, but
                                     ├────────────── GET_TREE reply ─────────────▶ reloadTree
                               notifySidepanel ──────── TAB_MOVED ───────────────▶ reloadTree
                                                                                  right-click menu
- createSplit, unsplit,  ◀──── splitTabs / reverseSplit / separateSplit ◀──────── SPLIT_TABS,
- move, group, update          (jobs on splitWrite)                                REVERSE_SPLIT,
+ createSplit, unsplit,  ◀──── splitTabs / separateSplit ◀────────────────────── SPLIT_TABS,
+ move, group, update          (jobs on splitWrite)
                                                                                   SEPARATE_SPLIT
 ```
 
@@ -191,7 +191,7 @@ No row key or `parentId` is ever anything but a real tab id.
 
 `reconcileSplits(nodes, liveTabs, { formNew, currentTabId })` (pure) compares stored pair records with the live pairs (live tabs grouped by `splitViewId > -1`, exactly two per id) and returns the records to add and drop and the parent edges to apply:
 
-*   **Record whose two tabs are still a live pair (any id):** keep. This covers the emulated Reverse position, Chrome's own Reverse position, and a worker that slept through either.
+*   **Record whose two tabs are still a live pair (any id):** keep. This covers Chrome's own Reverse position and a worker that slept through it.
 *   **Record whose tabs are not a live pair:** drop the record and set `endedSplit` on the anchor. No tab moves: the partner already sits at the anchor's level and the nested tabs are already under the anchor.
 *   **Live pair with no record on either tab:** choose the anchor with the anchor rule and add the record. If `formNew`, also return edges moving the joining tab's own children to the joining tab's parent (requester decision 2). `normalizeSplitPairs` then places the joining tab next to the anchor when the tree is saved.
 
@@ -220,7 +220,7 @@ When a split ends (Separate in the panel or in Chrome, a move in Chrome, pinning
 
 ### Operations started from the panel
 
-All three run as `splitWrite` jobs and reply `{ ok: true }` or `{ ok: false }`.
+Both run as `splitWrite` jobs and reply `{ ok: true }` or `{ ok: false }`.
 
 *   **`SPLIT_TABS { anchorId, joinId }`**:
     1.  Read both tabs. Reply `{ ok: false }` unless both exist, are in the same window, are unpinned, are in the same group (or both ungrouped), and neither is split.
@@ -230,12 +230,6 @@ All three run as `splitWrite` jobs and reply `{ ok: true }` or `{ ok: false }`.
     5.  Call `createSplit([anchorId, joinId])`.
     6.  On success: write the record, move the joining tab's children to its recorded parent, save (which places the joining tab next to the anchor), make the anchor current so the split is on screen, send `TAB_MOVED`, reply `{ ok: true }`.
     7.  On any failure: move the joining tab back to its recorded index, restore its group, link it back to its recorded parent, save, reply `{ ok: false }`.
-*   **`REVERSE_SPLIT { tabId }`** (phase 5, if Open Question 3 passes):
-    1.  Find the pair from the record (`tabId` is the anchor or its partner) and read both live tabs; reply `{ ok: false }` unless they share a `splitViewId > -1`.
-    2.  Note the left tab L, the right tab R, and which half is current.
-    3.  `unsplit`; move L to R's index (L lands after R); `createSplit([L, R])`; make the noted half current again.
-    4.  The record is not touched; the queued reconciles see the same two tabs split together and keep it.
-    5.  On failure after `unsplit`: move the tabs back to their noted indexes and call `createSplit` again; if that fails, reply `{ ok: false }` and let the reconcile end the split (nothing moves).
 *   **`SEPARATE_SPLIT { tabId }`**: `unsplit` the tab's live `splitViewId`. The queued reconcile drops the record.
 
 ### Drawing (`buildTreeStructure`)
@@ -317,13 +311,12 @@ All three run as `splitWrite` jobs and reply `{ ok: true }` or `{ ok: false }`.
 
 *   **Pros**: Avoids the only operation that briefly separates a split and changes its id.
 *   **Cons**: The requester asked for it in the panel.
-*   **Decision**: Kept conditionally: built last (phase 5) and cut if Open Question 3 shows a visible glitch.
+*   **Decision**: Adopted on 2026-12-19. Chrome's own Reverse position works and the panel follows it, so the panel offers none.
 
 ## Risks & Mitigations
 
 | Risk | Trigger | What the user sees | Mitigation |
 | --- | --- | --- | --- |
-| Reverse position interrupted | Browser quits or a call fails between `unsplit` and the second `createSplit` | The two tabs are separated | The handler tries to restore the original order; otherwise the reconcile ends the split and nothing moves. Accepted. |
 | Split made right after browser start is found, not formed | A split made within 60 000 ms of a session start | The joining tab's children come into the pair instead of staying behind | Accepted; the restore window is needed to keep restored pairs from being re-formed. |
 | Chrome's own multi-step actions | Chrome briefly ends and re-creates a split (for example its own Reverse position) | At most, the row re-sorts among its siblings | The reconcile runs on the final live state and keeps the record while the same two tabs are split. |
 | Another extension changes splits or moves tabs | Third-party calls | Same as if the user did it in Chrome | Treated as a user action. Accepted. |
@@ -366,7 +359,7 @@ Each phase leaves the extension working and is checked before the next starts.
 2.  **Background state and drawing, show-only** (`background.js`). Exit: in the test browser, pairs made with `chrome.tabs.createSplit` from a page and existing pairs draw as one row; scripted checks S1–S6 pass; no menu items yet.
 3.  **Panel rendering, clicks, search, current state, CSS** (`sidepanel.js`, `sidepanel.css`). Exit: scripted checks S7–S9 pass; screenshots in light, dark and auto look right.
 4.  **`SPLIT_TABS`, `SEPARATE_SPLIT` and the menu table.** Exit: scripted checks S10–S16 pass.
-5.  **`REVERSE_SPLIT`**, only after Open Question 3 passes. Exit: S17 passes. If cut: no menu item, message, handler or check for it.
+5.  ~~`REVERSE_SPLIT`~~: dropped (Open Question 3).
 
 ### Target Files to Create/Modify
 
@@ -405,7 +398,7 @@ Each phase leaves the extension working and is checked before the next starts.
     *   **`onTabRemoved`:** heir = the tab named by `node.splitPartner`, else by `node.endedSplit` if `Date.now() - at < 1000`, if that tab still exists; the closed tab's children go to the heir instead of the grandparent.
     *   **`onTabReplaced`:** also re-point any `splitPartner` or `endedSplit.partnerId` equal to the removed id.
     *   **`syncPinOrder`:** skip pinned copies whose tab has `splitViewId > -1`.
-    *   **Messages** (each on `splitWrite`, each replying `{ ok }`): `SPLIT_TABS`, `REVERSE_SPLIT`, `SEPARATE_SPLIT`, with the steps in "Operations started from the panel".
+    *   **Messages** (each on `splitWrite`, each replying `{ ok }`): `SPLIT_TABS` and `SEPARATE_SPLIT`, with the steps in "Operations started from the panel".
     *   **`buildTreeStructure(liveTabs)`:** uses `splitRows` to add `data.split` to anchor rows, set the row's `data.active` and joined `title`, skip partners, and count both halves in untitled group labels.
 
 #### 4. `sidepanel/sidepanel.js` (Modify)
@@ -421,13 +414,12 @@ Each phase leaves the extension working and is checked before the next starts.
     *   `makeSearchMatcher`: a split row matches if either half's title or URL matches; set `data.openTabId` to the first matching half, delete it when the row does not match. `clearSearch` deletes `openTabId` on all rows.
     *   `updateNode(tabId, …)`: find the row with `rowKeyFor`; for a split row update that half in `data.split` and call `node.renderTitle()`.
     *   `updateActiveTab(tabId)`: use `rowKeyFor` in the early-return check, in the visit, and in the final pinned-tab fallback; on split rows set each half's `current` and re-render the rows whose current half changed.
-    *   Context menu: when the right-clicked row is a split row, capture `context.lineTabId` from the `.split-line` under the pointer (left half if none). Items per the table below; `handleMenuAction` handles `splitSelected`, `splitWithCurrent`, `reverseSplit`, `separateSplit`, `closeTab`, and the split-row variants of `duplicate`, `toggleMute`, `closeWithChildren`, `closeOthers`, `createGroup`.
+    *   Context menu: when the right-clicked row is a split row, capture `context.lineTabId` from the `.split-line` under the pointer (left half if none). Items per the table below; `handleMenuAction` handles `splitSelected`, `splitWithCurrent`, `separateSplit`, `closeTab`, and the split-row variants of `duplicate`, `toggleMute`, `closeWithChildren`, `closeOthers`, `createGroup`.
 
 | Context | Item | Shown when | Action |
 | --- | --- | --- | --- |
 | Two rows selected | New split view | `SPLIT_API`; both are single-tab rows; same `groupId` | `SPLIT_TABS { anchorId: first selected, joinId: second }` |
 | Single-tab row | New split view with current tab | `SPLIT_API`; the row is not the current tab; the current tab is a single-tab row in this tree (so not pinned, not split) with the same `groupId` (from `tree.getActiveNode()`) | `SPLIT_TABS { anchorId: current tab, joinId: this row }` |
-| Split row | Reverse position | phase 5 only | `REVERSE_SPLIT { tabId: lineTabId }` |
 | Split row | Separate split view | always | `SEPARATE_SPLIT { tabId: lineTabId }` |
 | Split row | Close tab | always | close `lineTabId` only |
 | Split row | Close tab with children | always | close both halves and every row under the pair |
@@ -482,7 +474,6 @@ Each phase leaves the extension working and is checked before the next starts.
     *   S14 Menu items shown per the table, including no Pin on split rows and no split items when `SPLIT_API` is false.
     *   S15 Duplicate on a split line with the pair at the end of a group: the split survives, the copy is in the group and under the pair.
     *   S16 Close tab, Close tab with children and Close other tabs on a split line close exactly the tabs in the table.
-    *   S17 (phase 5) `REVERSE_SPLIT` with an anchor that has nested tabs and the higher tab id: sides reversed, anchor and nested tabs unchanged, the current half still current.
 *   **Manual checks in real Chrome** (the requester), each with its pass result:
     *   Clicking each line makes that tab current in Chrome.
     *   A line's close button closes only that half; the other becomes a single-tab row with the nested tabs.
@@ -490,7 +481,7 @@ Each phase leaves the extension working and is checked before the next starts.
     *   Chrome's own "New split view with current tab", drag to the window edge and Cmd+Option+N each produce one split row (and answer Open Question 1).
     *   Chrome's own Reverse position redraws the lines in the new order with the same anchor.
     *   Open Questions 2–5 as written.
-*   **Static checks:** review every `tabs.move` call site (allowed: `splitTabs`, `reverseSplit`, the pinned-pill drag, `syncPinOrder` which skips split tabs); every `splitViewId` comparison is `> -1` or `=== -1` against a value already defaulted with `?? -1`; `git diff v1.5.0 -- manifest.json` is empty.
+*   **Static checks:** review every `tabs.move` call site (allowed: `splitTabs`, the pinned-pill drag, `syncPinOrder` which skips split tabs); every `splitViewId` comparison is `> -1` or `=== -1` against a value already defaulted with `?? -1`; `git diff v1.5.0 -- manifest.json` is empty.
 
 --------------------------------------------------------------------------------
 
